@@ -1779,6 +1779,24 @@ body:has(.cameraScreen) {
 .suggested .spacious img {
   height: clamp(130px, 23svh, 225px);
 }
+.suggested .similarStrip article {
+  flex: 0 0 auto;
+}
+.suggested .similarStrip img {
+  width: auto;
+  max-width: min(68vw, 320px);
+  height: clamp(115px, 18svh, 185px);
+  object-fit: contain;
+  background: transparent;
+}
+.suggested .similarStrip.spacious img,
+.suggested .similarStrip article:only-child img {
+  height: clamp(145px, 23svh, 225px);
+}
+.refDialog .matchTip {
+  font-size: 15px;
+  line-height: 1.5;
+}
 .suggested .photoStrip button:focus-visible {
   outline-offset: -3px;
   border-radius: 12px;

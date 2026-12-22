@@ -1,5 +1,9 @@
 import { isPortraitPlan, type PortraitPlan } from "./portrait";
-import { isSceneAnalysis, type SceneContext } from "./studio/scene";
+import {
+  isMatchList,
+  isSceneAnalysis,
+  type SceneContext,
+} from "./studio/scene";
 
 const origin = import.meta.env.VITE_PORTRAIT_API_ORIGIN?.trim().replace(
   /\/+$/,
@@ -80,6 +84,18 @@ export async function requestScene(
   if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
     throw new Error("现场分析不完整，请重试。");
   return { analysis: data.analysis, ticket: data.ticket as string };
+}
+
+export async function requestMatches(
+  ticket: string,
+  candidates: string[],
+  signal: AbortSignal,
+) {
+  const data = await request("/matches", { ticket, candidates }, signal);
+  const matches: unknown = data?.matches;
+  if (!isMatchList(matches, candidates.length))
+    throw new Error("实拍比对没有完成，请重试。");
+  return matches;
 }
 
 export async function requestPlan(

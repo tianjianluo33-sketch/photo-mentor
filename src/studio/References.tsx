@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Search, ExternalLink, Globe, Scan, X } from "lucide-react";
 import type { Subject, Guide } from "./vision";
 import { searchPhotos, type Result } from "./search";
+import { similarPhotos, type RankedPhoto } from "./similar";
+import type { SceneAnalysis } from "./scene";
 
 export type Reference = {
   src: string;
@@ -36,9 +38,10 @@ function Preview({
 }: {
   item: Result;
   close: () => void;
-  usePhoto: () => void;
+  usePhoto: (src: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [src, display] = useState(item.src);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -57,11 +60,15 @@ function Preview({
           </button>
         </div>
         <img
-          src={item.src}
+          src={src}
+          onError={() => {
+            if (item.thumbnail) display(item.thumbnail);
+          }}
           alt={item.name}
           crossOrigin="anonymous"
           referrerPolicy="no-referrer"
         />
+        {item.tip && <p className="matchTip">{item.tip}</p>}
         <a target="_blank" rel="noreferrer" href={item.href}>
           {item.name} · {item.author} <ExternalLink size={14} />
         </a>
@@ -75,7 +82,7 @@ function Preview({
             {item.licence}
           </a>
         </small>
-        <button className="primary" onClick={usePhoto}>
+        <button className="primary" onClick={() => usePhoto(src)}>
           <Scan size={18} />
           用这张轮廓带拍
         </button>
@@ -89,21 +96,62 @@ export function WebPhotos({
   useRefImage,
   autoQuery = "",
   large = false,
+  scene,
+  original,
+  ticket = "",
+  selected = 0,
 }: {
   subject: Subject;
   useRefImage: (r: Reference) => void;
   autoQuery?: string;
   large?: boolean;
+  scene?: SceneAnalysis;
+  original?: string;
+  ticket?: string;
+  selected?: number;
 }) {
   const [q, query] = useState(autoQuery);
   const [active, run] = useState<{ term: string; origin: string } | null>(null);
-  const term = active?.origin === autoQuery ? active.term : autoQuery;
-  const topic = term === autoQuery ? subject : undefined;
+  const visual = Boolean(scene && ticket && original);
+  const term =
+    active?.origin === autoQuery ? active.term : visual ? "" : autoQuery;
+  const suggested = visual && !term;
+  const topic = !visual && term === autoQuery ? subject : undefined;
   const [attempt, retry] = useState(0);
   const [results, setResults] = useState<Result[]>([]);
   const [status, say] = useState("");
   const [expanded, expand] = useState(!autoQuery);
   const [current, preview] = useState<Result | null>(null);
+  const [ranked, setRanked] = useState<RankedPhoto[]>([]);
+  const [progress, report] = useState("正在按原片找实拍…");
+  const [repeat, compareAgain] = useState(0);
+  const [canRetry, allowRetry] = useState(false);
+  // One request per photo, independent of the active idea or the keyword editor.
+  useEffect(() => {
+    if (!scene || !ticket || !original) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    report("正在按原片找实拍…");
+    allowRetry(false);
+    similarPhotos(scene, ticket, original, signal, (s) => {
+      if (!signal.aborted) report(s);
+    })
+      .then((items) => {
+        if (signal.aborted) return;
+        setRanked(items);
+        report(
+          items.length
+            ? ""
+            : "没找到和原片足够相似的实拍。试试换关键词，或按方案生成参考图。",
+        );
+      })
+      .catch((e) => {
+        if (signal.aborted) return;
+        report(e?.message || "实拍比对失败，请稍后重试。");
+        allowRetry(repeat < 1 && e?.status !== 410 && e?.status !== 429);
+      });
+    return () => controller.abort();
+  }, [scene, ticket, original, repeat]);
   const cache = useRef(new Map<string, Result[]>());
   function search(term: string) {
     query(term);
@@ -138,6 +186,18 @@ export function WebPhotos({
       });
     return () => req.abort();
   }, [term, attempt, topic]);
+  // Prioritize visual resemblance. Break ties using the chosen shooting plan.
+  const items = suggested
+    ? [...ranked]
+        .sort(
+          (a, b) =>
+            b.match.score - a.match.score ||
+            Number(b.match.idea === selected) -
+              Number(a.match.idea === selected) ||
+            a.distance - b.distance,
+        )
+        .slice(0, 5)
+    : results;
   return (
     <section
       className={"stack web" + (autoQuery ? " suggested" : "")}
@@ -145,8 +205,17 @@ export function WebPhotos({
     >
       <div className="row between">
         <b>
-          <Globe size={16} /> {autoQuery ? "实拍参考" : "找参考图"}
-          {autoQuery && results.length > 0 && <small> · 点图跟拍</small>}
+          <Globe size={16} />{" "}
+          {suggested
+            ? "相似实拍"
+            : visual
+              ? "关键词搜索"
+              : autoQuery
+                ? "实拍参考"
+                : "找参考图"}
+          {autoQuery && items.length > 0 && (
+            <small> · {suggested ? "点图看拍法" : "点图跟拍"}</small>
+          )}
         </b>
         {autoQuery && (
           <button
@@ -159,6 +228,18 @@ export function WebPhotos({
           </button>
         )}
       </div>
+      {visual && !suggested && (
+        <button
+          className="link"
+          onClick={() => {
+            run(null);
+            expand(false);
+            query(autoQuery);
+          }}
+        >
+          回到原片匹配
+        </button>
+      )}
       {expanded ? (
         <>
           <form
@@ -187,7 +268,13 @@ export function WebPhotos({
           </div>
         </>
       ) : null}
-      {status && <p role="status">{status}</p>}
+      {suggested && progress && <p role="status">{progress}</p>}
+      {suggested && canRetry && (
+        <button className="link" onClick={() => compareAgain((n) => n + 1)}>
+          重试比对
+        </button>
+      )}
+      {!suggested && status && <p role="status">{status}</p>}
       {term && !results.length && !status && (
         <p role="status">参考图未能加载。请换个关键词或稍后重试。</p>
       )}
@@ -196,21 +283,36 @@ export function WebPhotos({
           重新搜索
         </button>
       )}
-      {results.length > 0 && (
-        <div key={term} className={"photoStrip" + (large ? " spacious" : "")}>
-          {results.map((item) => (
+      {items.length > 0 && (
+        <div
+          key={term || selected}
+          className={
+            "photoStrip" +
+            (large ? " spacious" : "") +
+            (suggested ? " similarStrip" : "")
+          }
+        >
+          {items.map((item) => (
             <article key={item.src}>
               <button
                 onClick={() => preview(item)}
                 aria-label={"查看参考图 " + item.name}
               >
                 <img
-                  src={item.src}
+                  src={item.thumbnail ?? item.src}
                   crossOrigin="anonymous"
                   referrerPolicy="no-referrer"
                   alt={item.name}
                   loading="lazy"
                   onError={() => {
+                    if (suggested) {
+                      setRanked((list) =>
+                        list.filter((i) => i.src !== item.src),
+                      );
+                      if (items.length === 1)
+                        report("实拍加载失败，请换关键词或稍后重试。");
+                      return;
+                    }
                     cache.current.delete(term);
                     setResults((items) =>
                       items.filter((i) => i.src !== item.src),
@@ -232,10 +334,10 @@ export function WebPhotos({
         <Preview
           item={current}
           close={() => preview(null)}
-          usePhoto={() => {
+          usePhoto={(src) => {
             preview(null);
             useRefImage({
-              src: current.src,
+              src,
               name: current.name,
               source: current.via,
               href: current.href,

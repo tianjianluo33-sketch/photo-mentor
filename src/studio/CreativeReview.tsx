@@ -248,8 +248,10 @@ export function CreativeReview({
   const consent = (
     <>
       <small>
-        请先征得被拍者同意。压缩照与偏好会发给 OpenAI，项目服务在内存暂存照片约
-        10 分钟供生图。图库只收到关键词。分析与生图会使用模型额度。
+        请先征得被拍者同意。OpenAI
+        会分析压缩照与偏好，并对照图库缩略图筛选相似实拍。
+        图库只收到搜索词。照片在项目服务内存中保留约 10
+        分钟。分析、比对与生图均使用模型额度。
       </small>
       {shot.source !== "album" && (
         <label className="autoChoice">
@@ -399,6 +401,11 @@ export function CreativeReview({
           ))}
         </div>
         <WebPhotos
+          key={ticket.current}
+          ticket={ticket.current}
+          original={shot.src}
+          scene={demo ? undefined : analysis}
+          selected={selected}
           autoQuery={idea.query}
           subject={subject}
           large={prefersLarge(profile)}

@@ -4,11 +4,16 @@ import { pathToFileURL } from "node:url";
 import {
   analyze,
   analyzeScene,
+  matchPhotos,
   editPhoto,
   IncompleteSceneError,
   ServiceError,
 } from "./provider.mjs";
-import { isSceneContext } from "../src/studio/scene.ts";
+import {
+  isSceneContext,
+  isMatchList,
+  maxCandidates,
+} from "../src/studio/scene.ts";
 
 const base = "/api/portrait";
 const minute = 60_000;
@@ -55,6 +60,7 @@ export function createPortraitServer({
   env = process.env,
   planProvider = analyze,
   sceneProvider = analyzeScene,
+  matchProvider = matchPhotos,
   imageProvider = editPhoto,
   now = Date.now,
 } = {}) {
@@ -133,7 +139,12 @@ export function createPortraitServer({
         return send(200, { configured: Boolean(env.OPENAI_API_KEY) });
       if (
         req.method !== "POST" ||
-        ![base + "/plan", base + "/scene", base + "/reference"].includes(path)
+        ![
+          base + "/plan",
+          base + "/scene",
+          base + "/matches",
+          base + "/reference",
+        ].includes(path)
       )
         throw fail(404, "找不到接口。");
       const key = env.OPENAI_API_KEY;
@@ -181,6 +192,7 @@ export function createPortraitServer({
             orientation: data.context.orientation,
             expires: now() + 10 * minute,
             remaining: analysis.ideas.map(() => 2),
+            matchAttempts: 0,
             busy: false,
           });
           send(200, { analysis, ticket });
@@ -226,11 +238,51 @@ export function createPortraitServer({
         }
         return;
       }
-      const data = await readJson(req, 256);
+      const matching = path === base + "/matches";
+      const data = await readJson(req, matching ? 1_200_000 : 256);
       clean();
       const entry = tickets.get(data?.ticket);
       if (!entry || entry.expires <= now())
         throw fail(410, "这次生成会话已结束，请重新分析现场照。");
+      if (matching) {
+        // The original comes only from this short-lived analysis ticket. Never fetch user URLs.
+        if (
+          !entry.analysis ||
+          !Array.isArray(data.candidates) ||
+          data.candidates.length < 1 ||
+          data.candidates.length > maxCandidates ||
+          !data.candidates.every(
+            (image) => validPhoto(image) && image.length <= 95_000,
+          )
+        )
+          throw fail(400, "参考图信息无效，请重新搜索。");
+        if (entry.matching) throw fail(409, "正在比对实拍，请稍后再试。");
+        if (entry.matchAttempts >= 2)
+          throw fail(410, "本次比对已结束，可手动搜索实拍。");
+        reserve(ip);
+        entry.matching = true;
+        entry.matchAttempts++;
+        try {
+          const matches = await matchProvider({
+            key,
+            visionModel: env.OPENAI_MATCH_MODEL || "gpt-5.5",
+            photo: entry.photo,
+            analysis: entry.analysis,
+            candidates: data.candidates,
+            signal: AbortSignal.any([
+              aborted.signal,
+              AbortSignal.timeout(45_000),
+            ]),
+          });
+          if (!isMatchList(matches, data.candidates.length))
+            throw fail(502, "比对结果无效，请重试。");
+          send(200, { matches });
+        } finally {
+          active--;
+          entry.matching = false;
+        }
+        return;
+      }
       if (entry.busy) throw fail(409, "这张参考成片正在生成。");
       const index = data.idea;
       if (entry.analysis) {

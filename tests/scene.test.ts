@@ -5,17 +5,29 @@ import { createPortraitServer } from "../server/portrait.mjs";
 import {
   analyzeScene,
   editPhoto,
+  matchPhotos,
   IncompleteSceneError,
   ServiceError,
 } from "../server/provider.mjs";
 import {
   isSceneAnalysis,
+  isMatchList,
+  maxCandidates,
+  appearance,
+  appearanceDistance,
+  toneDifference,
   isSceneContext,
   sceneContext,
   type SceneAnalysis,
 } from "../src/studio/scene.ts";
 import { defaults } from "../src/studio/vision.ts";
-import { searchPhotos } from "../src/studio/search.ts";
+import {
+  searchPhotos,
+  sceneQueries,
+  categoryNames,
+  mixCandidates,
+  sceneCandidates,
+} from "../src/studio/search.ts";
 
 const sample: SceneAnalysis = {
   observation: "键盘右边有杯子，背后有电线。",
@@ -86,6 +98,113 @@ test("a scene requires three real alternatives and short search terms", () => {
   }
 });
 
+test("the on-device comparison distinguishes framing, color and light placement", () => {
+  const pixels = new Uint8ClampedArray([220, 180, 120, 255, 40, 20, 0, 255]);
+  const original = appearance(pixels, 0.65);
+  const wide = appearance(pixels, 1.5);
+  const mono = appearance(
+    new Uint8ClampedArray([175, 175, 175, 255, 20, 20, 20, 255]),
+    0.65,
+  );
+  const reversed = appearance(
+    new Uint8ClampedArray([40, 20, 0, 255, 220, 180, 120, 255]),
+    0.65,
+  );
+  assert.equal(toneDifference(original, wide), 0);
+  assert.equal(appearanceDistance(original, original), 0);
+  assert.equal(mono.color, 0);
+  for (const other of [wide, mono, reversed])
+    assert.ok(appearanceDistance(original, other) > 0);
+});
+
+test("automatic discovery anchors to the original and limits outbound search terms", () => {
+  const discovery = {
+    landmark: "Mount Fuji",
+    terms: ["snow volcano", "peak sunrise"],
+    categories: ["Mountains at sunrise", "Volcanoes"],
+  };
+  const scene: SceneAnalysis = { ...sample, subject: "风景", discovery };
+  assert.ok(isSceneAnalysis(scene));
+  assert.deepEqual(sceneQueries(scene), ["Mount Fuji sunrise", "Mount Fuji"]);
+  assert.equal(categoryNames(scene)[0], "Mount Fuji");
+  for (const change of [
+    { landmark: "https://example.com" },
+    { terms: ["coffee", "street 110"] },
+    { terms: ["foo"] },
+    { categories: ["data:image/jpeg"] },
+    { categories: ["A|B"] },
+  ])
+    assert.ok(
+      !isSceneAnalysis({ ...scene, discovery: { ...discovery, ...change } }),
+    );
+  const portrait: SceneAnalysis = {
+    ...scene,
+    subject: "人像",
+    discovery: { ...discovery, terms: ["window light", "coffee cup"] },
+  };
+  assert.deepEqual(sceneQueries(portrait), [
+    "portrait window light",
+    "portrait coffee cup",
+  ]);
+  assert.ok(!categoryNames(portrait).includes("Mount Fuji"));
+});
+
+test("manual and automatic searches stay separate. Categories can return photos during a keyword outage", async (t) => {
+  const scene: SceneAnalysis = {
+    ...sample,
+    discovery: {
+      terms: ["coffee mug", "mug desk"],
+      categories: ["Coffee cups"],
+    },
+  };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.body, undefined);
+    assert.doesNotMatch(decodeURIComponent(url.href), /data:|base64|杯子|键盘/);
+    if (url.searchParams.get("prop") === "categoryinfo")
+      return Response.json({
+        query: {
+          pages: [
+            { title: "Category:Coffee cups", categoryinfo: { files: 21 } },
+          ],
+        },
+      });
+    if (url.searchParams.get("generator") !== "categorymembers")
+      return new Response("", { status: 503 });
+    const page = {
+      title: "File:DSC0001.jpg",
+      imageinfo: [
+        {
+          mime: "image/jpeg",
+          thumburl: "https://thumb.wikimedia.org/data/330px-cup.jpg",
+          descriptionurl: "https://commons.wikimedia.org/wiki/File:cup.jpg",
+          extmetadata: {
+            Artist: { value: "Someone" },
+            LicenseShortName: { value: "CC BY" },
+          },
+        },
+      ],
+    };
+    return Response.json({
+      query: { pages: [page, page, { ...page, title: "File:Explicit.jpg" }] },
+    });
+  });
+  const result = await sceneCandidates(scene, new AbortController().signal);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].licence, "CC BY");
+  assert.match(result[0].thumbnail!, /330px-/);
+  assert.match(result[0].src, /960px-/);
+  const other = {
+    ...result[0],
+    src: "https://example.org/r",
+    href: "https://example.org/2",
+  };
+  assert.deepEqual(mixCandidates([result, [other, ...result]]), [
+    result[0],
+    other,
+  ]);
+});
+
 test("vision receives the actual JPEG, front-camera constraint and schema. Refusals and incomplete results stop the flow", async (t) => {
   let result: unknown = { usable: true, ...sample };
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -140,6 +259,123 @@ test("vision receives the actual JPEG, front-camera constraint and schema. Refus
   await assert.rejects(run(), { status: 422, message: "请重拍" });
   result = { usable: true, ...sample, ideas: [] };
   await assert.rejects(run(), { status: 502 });
+});
+
+test("visual comparison sends numbered images, discards weak or invented matches, and accepts no winners", async (t) => {
+  const images = Array.from({ length: 6 }, (_, i) => photo + "candidate" + i);
+  const good = {
+    number: 2,
+    subject: 3,
+    setting: 2,
+    framing: 2,
+    light: 2,
+    idea: 3,
+    tip: " 窗口在左边，靠窗侧身。 ",
+  };
+  let matches = [
+    good,
+    good,
+    { ...good, number: 1, subject: 2 },
+    { ...good, number: 3, setting: 0 },
+    { ...good, number: 4, framing: 0 },
+    { ...good, number: 5, light: 0, setting: 1 },
+    { ...good, number: 6, idea: 0 },
+    { ...good, number: 7 },
+  ];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    const body = JSON.parse(init.body);
+    assert.equal(body.store, false);
+    const input = body.input[0].content;
+    assert.deepEqual(
+      input.filter((i) => i.type === "input_image").map((i) => i.image_url),
+      [photo, ...images],
+    );
+    assert.equal(input[2].text, "候选 1");
+    assert.equal(input[12].text, "候选 6");
+    return Response.json({
+      output: [
+        {
+          content: [{ type: "output_text", text: JSON.stringify({ matches }) }],
+        },
+      ],
+    });
+  });
+  const run = () =>
+    matchPhotos({
+      key: "test",
+      visionModel: "fixture",
+      photo,
+      analysis: sample,
+      candidates: images,
+    });
+  const actual = await run();
+  assert.deepEqual(actual, [
+    { number: 2, score: 9, idea: 2, tip: good.tip.trim() },
+  ]);
+  assert.equal(isMatchList(actual, 6), true);
+  assert.equal(isMatchList([...actual, ...actual], 6), false);
+  assert.equal(isMatchList(actual, 1), false);
+  matches = [];
+  assert.deepEqual(await run(), []);
+});
+
+test("the matching endpoint binds to the original, validates thumbnails, shares quota and keeps generation independent", async (t) => {
+  let now = 0,
+    calls = 0;
+  const thumb = photo.replace("AAAA", "AQAB");
+  const expected = [{ number: 1, score: 8, idea: 0, tip: "保留左侧的杯子。" }];
+  const server = createPortraitServer({
+    env: {
+      OPENAI_API_KEY: "fixture",
+      PORTRAIT_DAILY_CALLS: "3",
+      OPENAI_MATCH_MODEL: "test-model",
+    },
+    sceneProvider: async () => sample,
+    matchProvider: async (data) => {
+      calls++;
+      assert.equal(data.photo, photo);
+      assert.equal(data.visionModel, "test-model");
+      assert.equal(data.analysis, sample);
+      assert.deepEqual(data.candidates, [thumb]);
+      return expected;
+    },
+    imageProvider: async () => photo,
+    now: () => now,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const post = (name, body) =>
+    fetch(
+      "http://127.0.0.1:" + server.address().port + "/api/portrait/" + name,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  const { ticket } = await (await post("scene", { photo, context })).json();
+  const check = (candidates) =>
+    post("matches", { ticket, candidates, photo: thumb });
+  for (const invalid of [
+    [],
+    ["https://example.org/photo.jpg"],
+    [null],
+    Array(maxCandidates + 1).fill(thumb),
+  ]) {
+    assert.equal((await check(invalid)).status, 400);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(await (await check([thumb])).json(), { matches: expected });
+  assert.equal((await post("reference", { ticket, idea: 0 })).status, 200);
+  assert.equal((await check([thumb])).status, 429);
+  now = 600001;
+  assert.equal((await check([thumb])).status, 410);
+  assert.equal(calls, 1);
 });
 
 test("album plans keep the shooting cue without echoed field instructions", async (t) => {

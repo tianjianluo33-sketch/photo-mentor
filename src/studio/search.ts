@@ -1,6 +1,9 @@
 import type { Subject } from "./vision";
+import { maxCandidates, type SceneAnalysis } from "./scene.ts";
 export type Result = {
   src: string;
+  thumbnail?: string;
+  tip?: string;
   name: string;
   href: string;
   author: string;
@@ -22,10 +25,12 @@ const unsuitable =
 const secure = (s: unknown): s is string =>
   typeof s === "string" && /^https:\/\/[A-Za-z0-9.-]+\//.test(s);
 
+const retryAfter = new Map<string, number>();
 async function get(url: URL, parent: AbortSignal) {
   const req = new AbortController();
   const stop = () => req.abort();
   parent.throwIfAborted();
+  if ((retryAfter.get(url.host) ?? 0) > Date.now()) throw Error("图库限流");
   parent.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(stop, 9000);
   try {
@@ -34,6 +39,11 @@ async function get(url: URL, parent: AbortSignal) {
       referrerPolicy: "no-referrer",
       credentials: "omit",
     });
+    if (res.status === 429) {
+      const delay = Number(res.headers.get("Retry-After"));
+      if (delay > 0 && Number.isFinite(delay))
+        retryAfter.set(url.host, Date.now() + delay * 1000);
+    }
     if (!res.ok) throw Error();
     const data = await res.json();
     if (data.error) throw Error();
@@ -116,7 +126,11 @@ async function openverse(
       const labels = [name, ...(item.tags ?? []).map((t) => plain(t.name))]
         .join(" ")
         .toLowerCase();
-      if (unsuitable.test(labels)) return [];
+      if (
+        unsuitable.test(labels) ||
+        /\b(ai.generated|generative ai|midjourney)\b/i.test(labels)
+      )
+        return [];
       if (person && (unrelated.test(labels) || !people.test(labels))) return [];
       if (subject && words.filter((w) => labels.includes(w)).length < 2)
         return [];
@@ -166,6 +180,8 @@ async function commons(
   q: string,
   signal: AbortSignal,
   subject?: Subject,
+  category?: string,
+  small = false,
 ): Promise<Result[]> {
   const words = keywords(q);
   const person = subject === "人像";
@@ -181,14 +197,23 @@ async function commons(
   url.search = new URLSearchParams({
     origin: "*",
     action: "query",
-    generator: "search",
-    gsrsearch: q + " filetype:bitmap",
-    gsrnamespace: "6",
-    gsrlimit: "24",
+    ...(category
+      ? {
+          generator: "categorymembers",
+          gcmtitle: "Category:" + category,
+          gcmtype: "file",
+          gcmlimit: "40",
+        }
+      : {
+          generator: "search",
+          gsrsearch: q + " filetype:bitmap",
+          gsrnamespace: "6",
+          gsrlimit: "24",
+        }),
     prop: "imageinfo",
     iiprop: "url|extmetadata|mime",
     iiextmetadatafilter: "Artist|LicenseShortName|Categories",
-    iiurlwidth: "960",
+    iiurlwidth: small ? "330" : "960",
     format: "json",
     formatversion: "2",
   }).toString();
@@ -211,19 +236,26 @@ async function commons(
         !/^https:\/\/(?:thumb|upload)\.wikimedia\.org\//.test(src) ||
         !info?.descriptionurl?.startsWith("https://commons.wikimedia.org/") ||
         !/^image\/(jpeg|webp|png)$/.test(info.mime) ||
+        (small &&
+          (!info.thumburl ||
+            /\b(maps?|paintings?|engravings?|drawings?|illustrations?|scans?|postcards?|lithographs?|montage|logos?|historical images|prints?|ai.generated|screenshots?)\b/i.test(
+              labels,
+            ))) ||
         (person &&
+          !category &&
           (!people.test(name) ||
             unrelated.test(labels) ||
             /portrait gallery|interiors? of|interior |artworks|mirror portrait|geograph\.org/i.test(
               labels,
             ))) ||
-        (subject && !score(name)) ||
+        (subject && !category && !score(name)) ||
         unsuitable.test(labels)
       )
         return [];
       return [
         {
-          src,
+          src: small ? src.replace(/\/330px-/, "/960px-") : src,
+          ...(small ? { thumbnail: src } : {}),
           href: info.descriptionurl,
           name,
           author: plain(info.extmetadata?.Artist?.value) || "查看作者",
@@ -234,6 +266,168 @@ async function commons(
       ];
     })
     .sort((a, b) => priority(b.name) - priority(a.name));
+}
+
+// Check exact Commons categories independently of the keyword index. A category
+// can include files whose title is just a camera filename or a local-language name.
+export function categoryNames(scene: SceneAnalysis) {
+  const { discovery, subject, ideas } = scene;
+  const terms = [...(discovery?.terms ?? []), ...ideas.map((i) => i.query)];
+  const words = new Set(
+    keywords([...terms, ...(discovery?.categories ?? [])].join(" ")),
+  );
+  const specific: string[] = [];
+  if (subject === "人像") {
+    const who =
+      words.has("woman") || words.has("women")
+        ? "Women"
+        : words.has("man") || words.has("men")
+          ? "Men"
+          : "People";
+    if (words.has("window") || words.has("windows"))
+      specific.push(who + " at windows", "Window light portraits");
+    if (words.has("coffee"))
+      specific.push("People with coffee", "People drinking coffee");
+    if (
+      words.has("cup") ||
+      words.has("mug") ||
+      words.has("cups") ||
+      words.has("mugs")
+    )
+      specific.push(who + " holding cups", who + " with mugs");
+    if (words.has("beach")) specific.push("People on beaches");
+  }
+  if (words.has("mountain") || words.has("peak")) {
+    if (words.has("alpenglow")) specific.push("Alpenglow");
+    for (const time of ["sunrise", "sunset"])
+      if (words.has(time)) specific.push("Mountains at " + time);
+  }
+  if (words.has("miniature") && (words.has("room") || words.has("interior")))
+    specific.push("Dollhouses");
+  const names = discovery?.categories ?? [];
+  return [
+    ...new Set([
+      ...(subject === "风景" && discovery?.landmark
+        ? [discovery.landmark]
+        : []),
+      ...specific.slice(0, 1),
+      ...names.filter(
+        (n) =>
+          n.split(" ").length > 1 &&
+          subject === "人像" &&
+          /holding|at |with |drinking/i.test(n),
+      ),
+      ...names.slice(0, 1),
+      ...specific.slice(1, 3),
+      ...names.slice(1),
+      ...specific.slice(3),
+      ...terms.map((t) => t[0].toUpperCase() + t.slice(1)),
+    ]),
+  ];
+}
+
+async function albums(
+  scene: SceneAnalysis,
+  signal: AbortSignal,
+  words: string,
+) {
+  const names = categoryNames(scene);
+  const url = new URL("https://commons.wikimedia.org/w/api.php");
+  url.search = new URLSearchParams({
+    origin: "*",
+    action: "query",
+    prop: "categoryinfo",
+    format: "json",
+    formatversion: "2",
+    titles: names.map((n) => "Category:" + n).join("|"),
+  }).toString();
+  const data = await get(url, signal);
+  const pages: { title: string; categoryinfo?: { files: number } }[] =
+    data.query?.pages ?? [];
+  const valid = new Set(
+    pages.filter((p) => p.categoryinfo?.files).map((p) => p.title.slice(9)),
+  );
+  const chosen = names.filter((n) => valid.has(n)).slice(0, 2);
+  const lists = await Promise.allSettled(
+    chosen.map((name) => commons(words, signal, scene.subject, name, true)),
+  );
+  signal.throwIfAborted();
+  return lists.flatMap((l) => (l.status === "fulfilled" ? [l.value] : []));
+}
+
+export function mixCandidates(groups: Result[][]) {
+  const seen = new Set<string>(),
+    pool: Result[] = [];
+  const limit = maxCandidates + 7;
+  for (
+    let i = 0;
+    groups.some((g) => i < g.length) && pool.length < limit;
+    i++
+  ) {
+    for (const list of groups) {
+      const item = list[i];
+      if (!item || seen.has(item.src) || seen.has(item.href)) continue;
+      pool.push(item);
+      seen.add(item.src);
+      seen.add(item.href);
+      if (pool.length === limit) break;
+    }
+  }
+  return pool;
+}
+
+export function sceneQueries(scene: SceneAnalysis) {
+  const [first, second] =
+    scene.discovery?.terms ?? scene.ideas.map((i) => i.query);
+  const landmark = scene.subject === "风景" ? scene.discovery?.landmark : "";
+  if (landmark) {
+    const words = keywords(
+      [first, second, ...scene.ideas.map((i) => i.query)].join(" "),
+    );
+    const lighting = [
+      "alpenglow",
+      "sunrise",
+      "sunset",
+      "dawn",
+      "dusk",
+      "twilight",
+      "night",
+      "fog",
+      "winter",
+      "snow",
+      "reflection",
+    ].find((w) => words.includes(w));
+    return [lighting ? landmark + " " + lighting : landmark, landmark];
+  }
+  if (scene.subject === "人像") {
+    const keepPerson = (term: string) =>
+      people.test(term) ? term : "portrait " + term;
+    return [keepPerson(first), keepPerson(second)];
+  }
+  return [first, second];
+}
+
+export async function sceneCandidates(
+  scene: SceneAnalysis,
+  signal: AbortSignal,
+) {
+  const [first, second] = sceneQueries(scene);
+  const { subject } = scene;
+  const terms = [first, second, ...scene.ideas.map((i) => i.query)].join(" ");
+  const groups = await Promise.allSettled([
+    commons(first, signal, subject, undefined, true).then((r) => [r]),
+    openverse(first, signal, subject, subject === "人像").then((r) => [r]),
+    ...(first.toLowerCase() === second.toLowerCase()
+      ? []
+      : [commons(second, signal, subject, undefined, true).then((r) => [r])]),
+    albums(scene, signal, terms),
+  ]);
+  signal.throwIfAborted();
+  const pools = groups.flatMap((g) =>
+    g.status === "fulfilled" ? g.value : [],
+  );
+  if (!pools.length) throw Error("暂时连不上图库。可以稍后重试或导入参考图。");
+  return mixCandidates(pools);
 }
 
 export async function searchPhotos(
