@@ -183,15 +183,23 @@ async function commons(
   category?: string,
   small = false,
 ): Promise<Result[]> {
-  const words = keywords(q);
+  const words = [...new Set(keywords(q))];
   const person = subject === "人像";
   const score = (name: string) =>
     words.filter((w) => name.toLowerCase().includes(w)).length;
-  const priority = (name: string) =>
+  const priority = (name: string, categories: string) =>
     score(name) +
     (/unsplash|lifestyle|pexels/i.test(name) ? 2 : 0) +
     (person && /woman|man|girl|family|holding|smiling|people/i.test(name)
       ? 1
+      : 0) +
+    (small && person ? score(categories) : 0) -
+    (small &&
+    person &&
+    /\b(?:18\d\d|19[0-6]\d|sepia|archives?|film stills?)\b/i.test(
+      name + " " + categories,
+    )
+      ? 5
       : 0);
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
@@ -238,7 +246,7 @@ async function commons(
         !/^image\/(jpeg|webp|png)$/.test(info.mime) ||
         (small &&
           (!info.thumburl ||
-            /\b(maps?|paintings?|engravings?|drawings?|illustrations?|scans?|postcards?|lithographs?|montage|logos?|historical images|prints?|ai.generated|screenshots?)\b/i.test(
+            /\b(maps?|paintings?|engravings?|drawings?|illustrations?|scans?|postcards?|lithographs?|montage|logos?|historical images|prints?|ai.generated|generative ai|dall.e|midjourney|screenshots?)\b/i.test(
               labels,
             ))) ||
         (person &&
@@ -254,6 +262,7 @@ async function commons(
         return [];
       return [
         {
+          priority: priority(name, categories),
           src: small ? src.replace(/\/330px-/, "/960px-") : src,
           ...(small ? { thumbnail: src } : {}),
           href: info.descriptionurl,
@@ -265,14 +274,15 @@ async function commons(
         },
       ];
     })
-    .sort((a, b) => priority(b.name) - priority(a.name));
+    .sort((a, b) => b.priority - a.priority)
+    .map(({ priority: _, ...item }) => item);
 }
 
 // Check exact Commons categories independently of the keyword index. A category
 // can include files whose title is just a camera filename or a local-language name.
 export function categoryNames(scene: SceneAnalysis) {
   const { discovery, subject, ideas } = scene;
-  const terms = [...(discovery?.terms ?? []), ...ideas.map((i) => i.query)];
+  const terms = discovery?.terms ?? ideas.map((i) => i.query);
   const words = new Set(
     keywords([...terms, ...(discovery?.categories ?? [])].join(" ")),
   );
@@ -381,9 +391,7 @@ export function sceneQueries(scene: SceneAnalysis) {
     scene.discovery?.terms ?? scene.ideas.map((i) => i.query);
   const landmark = scene.subject === "风景" ? scene.discovery?.landmark : "";
   if (landmark) {
-    const words = keywords(
-      [first, second, ...scene.ideas.map((i) => i.query)].join(" "),
-    );
+    const words = keywords([first, second].join(" "));
     const lighting = [
       "alpenglow",
       "sunrise",
@@ -413,7 +421,9 @@ export async function sceneCandidates(
 ) {
   const [first, second] = sceneQueries(scene);
   const { subject } = scene;
-  const terms = [first, second, ...scene.ideas.map((i) => i.query)].join(" ");
+  const terms = [first, second, ...(scene.discovery?.categories ?? [])].join(
+    " ",
+  );
   const groups = await Promise.allSettled([
     commons(first, signal, subject, undefined, true).then((r) => [r]),
     openverse(first, signal, subject, subject === "人像").then((r) => [r]),

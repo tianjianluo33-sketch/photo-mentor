@@ -147,6 +147,61 @@ test("automatic discovery anchors to the original and limits outbound search ter
     "portrait coffee cup",
   ]);
   assert.ok(!categoryNames(portrait).includes("Mount Fuji"));
+  const changedIdea = {
+    ...portrait,
+    ideas: portrait.ideas.map((i) => ({ ...i, query: "beach portrait" })),
+  };
+  assert.deepEqual(categoryNames(changedIdea), categoryNames(portrait));
+  assert.ok(!categoryNames(changedIdea).includes("People on beaches"));
+});
+
+test("portrait searches prioritize actual category clues over vintage titles and skip synthetic images", async (t) => {
+  const scene: SceneAnalysis = {
+    ...sample,
+    subject: "人像",
+    discovery: {
+      terms: ["window portrait", "woman holding cup"],
+      categories: ["Women at windows"],
+    },
+  };
+  const page = (name: string, labels: string) => ({
+    title: "File:" + name + ".jpg",
+    imageinfo: [
+      {
+        mime: "image/jpeg",
+        thumburl: "https://upload.wikimedia.org/330px-" + name + ".jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:" + name,
+        extmetadata: { Categories: { value: labels } },
+      },
+    ],
+  });
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url.searchParams.get("prop") === "categoryinfo")
+      return Response.json({
+        query: {
+          pages: [
+            { title: "Category:Women at windows", categoryinfo: { files: 4 } },
+          ],
+        },
+      });
+    if (url.searchParams.get("generator") !== "categorymembers")
+      return new Response("", { status: 503 });
+    return Response.json({
+      query: {
+        pages: [
+          page("Window_portrait_1930", "Women at windows|Archives"),
+          page("DALL-E_1", "Women at windows"),
+          page("DSC1", "Women at windows"),
+          page("DSC2", "Women at windows|Women holding cups|Portraits"),
+        ],
+      },
+    });
+  });
+  const photos = await sceneCandidates(scene, new AbortController().signal);
+  assert.deepEqual(
+    photos.map((p) => p.name),
+    ["DSC2", "DSC1", "Window portrait 1930"],
+  );
 });
 
 test("manual and automatic searches stay separate. Categories can return photos during a keyword outage", async (t) => {
@@ -318,6 +373,56 @@ test("visual comparison sends numbered images, discards weak or invented matches
   assert.equal(isMatchList(actual, 1), false);
   matches = [];
   assert.deepEqual(await run(), []);
+});
+
+test("portrait matches require a shared setting or concrete action, compatible surroundings and framing", async (t) => {
+  const good = {
+    subject: 3,
+    focusAligned: true,
+    environment: "same",
+    anchor: "action",
+    framing: 1,
+    light: 1,
+    idea: 1,
+    tip: "都在室内端杯，靠窗把杯子放到胸前。",
+  };
+  const matches = [
+    good,
+    { ...good, environment: "different", framing: 2, light: 2 },
+    { ...good, anchor: "none", framing: 2, light: 2 },
+    { ...good, anchor: "place", framing: 2 },
+    { ...good, environment: "unclear" },
+    { ...good, subject: 2, light: 2 },
+    { ...good, anchor: "both", framing: 0, light: 2 },
+    { ...good, focusAligned: false, framing: 2, light: 2 },
+  ].map((m, i) => ({ ...m, number: i + 1 }));
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const fields = JSON.parse(init.body).text.format.schema.properties.matches
+      .items.required;
+    assert.ok(fields.includes("anchor") && fields.includes("environment"));
+    assert.ok(!fields.includes("setting"));
+    return Response.json({
+      output: [
+        {
+          content: [{ type: "output_text", text: JSON.stringify({ matches }) }],
+        },
+      ],
+    });
+  });
+  const actual = await matchPhotos({
+    key: "fixture",
+    visionModel: "test",
+    photo,
+    analysis: { ...sample, subject: "人像" },
+    candidates: matches.map((m) => photo + m.number),
+  });
+  assert.deepEqual(
+    actual.map((m) => [m.number, m.score]),
+    [
+      [1, 7],
+      [4, 8],
+    ],
+  );
 });
 
 test("the matching endpoint binds to the original, validates thumbnails, shares quota and keeps generation independent", async (t) => {
