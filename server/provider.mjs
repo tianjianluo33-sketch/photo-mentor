@@ -221,7 +221,7 @@ const sceneSchema = (front) =>
           minLength: front ? 0 : 1,
           maxLength: 220,
           description:
-            "风景请写画面内的具体前景、线条或空间关系，必须点明可见景物及其位置。静物请写摆放或纹理。只有他拍人像才写人物姿势与表情，前置自拍人像留空。",
+            "直接给用户一句现场口令，省略分类、字段名与写作要求。风景用可见景物说明前景位置或线条走向，静物说明摆放或纹理，他拍人像说明姿势与表情，前置自拍人像留空。",
         },
         ...(front ? { selfiePose } : {}),
         stop: sceneText,
@@ -285,9 +285,16 @@ export async function analyzeScene({
       422,
       String(result.observation || "请重新拍清主体和周围环境。").slice(0, 220),
     );
-  if (context.source === "user" && Array.isArray(result?.ideas)) {
+  if (Array.isArray(result?.ideas)) {
     for (const idea of result.ideas) {
       if (!idea || typeof idea !== "object") continue;
+      // A model can echo the field instruction before the actual shooting cue.
+      if (typeof idea.pose === "string")
+        idea.pose = idea.pose.replace(
+          /^\s*(?:风景|静物|人像)请写[^：:。]*[：:。]?\s*/u,
+          "",
+        );
+      if (context.source !== "user") continue;
       if (result.subject === "人像") {
         const parts = Object.entries(selfiePose.properties).map(
           ([field, rule]) => {

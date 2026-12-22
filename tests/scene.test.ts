@@ -142,6 +142,33 @@ test("vision receives the actual JPEG, front-camera constraint and schema. Refus
   await assert.rejects(run(), { status: 502 });
 });
 
+test("album plans keep the shooting cue without echoed field instructions", async (t) => {
+  const cue = "让前景山脊落在下缘，保留上方天空。";
+  const prefix = "风景请写前景、线条和空间：";
+  const result = { ...structuredClone(sample), usable: true, subject: "风景" };
+  result.ideas[0].pose = prefix + cue;
+  result.ideas[1].pose = "风景中保留右侧山脊。";
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      output: [
+        { content: [{ type: "output_text", text: JSON.stringify(result) }] },
+      ],
+    }),
+  );
+  const run = () =>
+    analyzeScene({
+      key: "fixture",
+      visionModel: "fixture",
+      photo,
+      context: { ...context, source: "album" },
+    });
+  const { ideas } = await run();
+  assert.equal(ideas[0].pose, cue);
+  assert.equal(ideas[1].pose, result.ideas[1].pose);
+  result.ideas[0].pose = prefix;
+  await assert.rejects(run(), { status: 502 });
+});
+
 test("scene analysis alone spends one slot. Each optional image is bound to a different server-side plan and expires", async (t) => {
   let now = 0;
   const edits: number[] = [];
