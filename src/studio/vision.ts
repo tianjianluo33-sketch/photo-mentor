@@ -1,4 +1,4 @@
-// The exact crop in the viewfinder is also used for export. No overlay is burned in.
+// Local looks are only for editing a finished quick shot.
 export const looks = ["natural", "sun", "film", "mono"] as const;
 export type Look = (typeof looks)[number];
 export type Subject = "人像" | "风景" | "静物";
@@ -211,10 +211,10 @@ export function steps(s: Subject, k: Look, m: Light): Guide {
   const side = m.side < 0 ? "左" : "右";
   const pose = {
     人像: [
-      "让她放松肩膀，先看向光源，再回头看你。",
-      "请她侧过肩膀，手轻搭衣领，轻轻笑一下。",
-      "让她朝留白一侧慢慢走，眼睛看向远处。",
-      "让她侧脸朝亮处，微抬下巴，视线越过镜头。",
+      "肩膀放松，先看向光源，再回头看镜头。",
+      "侧过肩膀，手轻搭衣领，轻轻笑一下。",
+      "朝留白一侧慢慢走，眼睛看向远处。",
+      "侧脸朝亮处，微抬下巴，视线越过镜头。",
     ],
     风景: [
       "用一处近景压住画面下沿，保持地平线水平。",
@@ -293,7 +293,7 @@ export async function loadPhoto(src: string) {
     throw Error("图片过大，请缩小后再试。");
   return img;
 }
-// Use the same RGB transform in still previews, the live feed and saved JPEGs.
+// Render a still preview or export.
 export function paint(
   ctx: CanvasRenderingContext2D,
   src: Source,

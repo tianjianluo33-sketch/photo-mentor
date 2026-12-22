@@ -1,4 +1,5 @@
 import { isPortraitPlan, type PortraitPlan } from "./portrait";
+import { isSceneAnalysis, type SceneContext } from "./studio/scene";
 
 const origin = import.meta.env.VITE_PORTRAIT_API_ORIGIN?.trim().replace(
   /\/+$/,
@@ -50,6 +51,7 @@ export async function preparePortrait(file: File) {
 }
 
 async function request(path: string, data: unknown, signal: AbortSignal) {
+  if (!portraitEndpoint) throw new Error("此站点尚未连接 AI 服务。");
   const res = await fetch(portraitEndpoint + path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -69,6 +71,17 @@ async function request(path: string, data: unknown, signal: AbortSignal) {
   return result;
 }
 
+export async function requestScene(
+  photo: string,
+  context: SceneContext,
+  signal: AbortSignal,
+) {
+  const data = await request("/scene", { photo, context }, signal);
+  if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
+    throw new Error("现场分析不完整，请重试。");
+  return { analysis: data.analysis, ticket: data.ticket as string };
+}
+
 export async function requestPlan(
   photo: string,
   device: "phone" | "camera",
@@ -84,8 +97,9 @@ export async function requestPlan(
 export async function requestReference(
   ticket: string,
   signal: AbortSignal,
+  idea?: number,
 ): Promise<string> {
-  const data = await request("/reference", { ticket }, signal);
+  const data = await request("/reference", { ticket, idea }, signal);
   if (
     typeof data?.image !== "string" ||
     !data.image.startsWith("data:image/jpeg;base64,/9j/")

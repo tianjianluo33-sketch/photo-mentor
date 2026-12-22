@@ -109,18 +109,18 @@ function assistantTip(p: Profile) {
   const fav = recipes[priority(p)[0]].name;
   if (p.history.length || p.likes.length)
     return (
-      "我把「" +
+      "你喜欢「" +
       fav +
-      "」放在了前面。" +
+      "」。" +
       (p.subject === "人像"
-        ? "让她先看远处，等她转头那一瞬间再拍。"
+        ? "先看远处，等转头那一瞬间再拍。"
         : "再试试低一点的机位，让前景多留一层。")
     );
   if (p.subject === "风景" || p.group === "旅行游客")
     return "出发前，先看看太阳从哪边落下。可以在光线里预览目的地的日落方向。";
   if (p.subject === "静物")
     return "把桌上的小主角挪到窗边，关掉头顶灯，看看它的影子。";
-  return "窗边拍人像，先让她看向窗外。等她转头看你，刚好按下快门。";
+  return "窗边拍人像，先看向窗外。等对方转头看你，刚好按下快门。";
 }
 function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
   const [lines, set] = useState<string[]>([]);
@@ -144,7 +144,7 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
               ? topics[1].text
               : /滤镜|喜欢|偏好|风格/.test(s)
                 ? assistantTip(p)
-                : "我现在能聊窗边光线、构图、表情和夜景。给我一张现场照，还能换几种构图给你看。";
+                : "我现在能聊窗边光线、构图、表情和夜景。在创意拍摄中选一张现场照，还能分析机位、找参考图。";
     set([...lines, s, r].slice(-10));
     type("");
   }
@@ -262,7 +262,7 @@ function Preferences({
           </button>
         ))}
       </div>
-      <b>方案怎么展示？</b>
+      <b>参考图怎么展示？</b>
       <div className="chips row">
         {(["智能", "并排", "大图"] as const).map((v) => (
           <button
@@ -275,7 +275,8 @@ function Preferences({
         ))}
       </div>
       <small>
-        智能模式会按喜欢和最近使用的风格排序。最近四次中有三次选择首选风格，就优先展示大图。
+        AI
+        会参考你喜欢和常用的风格。智能模式下，最近四次有三次选了首选风格，就优先展示大图。
       </small>
       <div className="row between">
         <b>伙伴配色</b>

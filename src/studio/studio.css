@@ -748,14 +748,13 @@ button.start {
 .pixels {
   position: relative;
   max-width: 100%;
-  max-height: 73svh;
   width: 100%;
   display: grid;
   place-items: center;
   overflow: hidden;
 }
 .pixels > img,
-.pixels > canvas,
+.pixels > video,
 .rules {
   position: absolute;
   inset: 0;
@@ -798,46 +797,6 @@ button.start {
   opacity: 0.37;
   filter: none;
 }
-.tag,
-.glass {
-  position: absolute;
-  z-index: 2;
-  background: #15132699;
-  border: 1px solid #ffffff3b;
-  color: white;
-  border-radius: 24px;
-  backdrop-filter: blur(10px);
-  top: 14px;
-  right: 14px;
-  font-size: 12px;
-}
-.tag {
-  right: auto;
-  left: 14px;
-  padding: 7px 11px;
-  top: 20px;
-}
-.glass {
-  width: 44px;
-}
-.glass[aria-pressed="true"] {
-  background: #ffffffeb;
-  color: #383090;
-}
-.cameraBar {
-  position: absolute;
-  bottom: 0;
-  width: 100%;
-  padding: 17px 10%;
-  background: linear-gradient(transparent, #100e268c);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  z-index: 2;
-}
-.cameraBar .glass {
-  position: static;
-}
 .shutter {
   width: 69px;
   height: 69px;
@@ -858,10 +817,9 @@ button.start {
 }
 .looks button {
   display: flex;
-  flex-direction: column;
-  position: relative;
+  min-width: 0;
   border-radius: 12px;
-  padding: 2px 2px 6px;
+  padding: 5px;
   font-size: 13px;
   gap: 6px;
   border: 2px solid transparent;
@@ -872,85 +830,6 @@ button.start {
   color: #4a38d4;
   background: #f2f1ff;
   font-weight: 600;
-}
-.looks img,
-.looks i {
-  width: 100%;
-  aspect-ratio: 3/4;
-  border-radius: 8px;
-  object-fit: contain;
-  background: #e0e2ef;
-}
-.looks i {
-  aspect-ratio: 1.3;
-  background: linear-gradient(140deg, #e0f3fc, #aaacc3);
-}
-.looks .sun {
-  background: linear-gradient(140deg, #fff2e1, #dc9b6d);
-}
-.looks .film {
-  background: linear-gradient(140deg, #e0e6ff, #38456c);
-}
-.looks .mono {
-  background: linear-gradient(140deg, #ededed, #161619);
-}
-.biglooks {
-  grid-template-columns: repeat(2, 1fr);
-}
-.biglooks img {
-  max-height: 155px;
-}
-.refRow {
-  align-items: center;
-}
-.refRow img {
-  width: 72px;
-  height: 89px;
-  border-radius: 11px;
-  object-fit: contain;
-  background: #eeeef9;
-}
-.refRow h3 {
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-.refRow a {
-  font-size: 13px;
-}
-.onlineGrid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  text-align: left;
-}
-.onlineGrid button {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  color: var(--pri);
-  font-size: 13px;
-}
-.onlineGrid article {
-  min-width: 0;
-}
-.onlineGrid img {
-  width: 100%;
-  aspect-ratio: 1;
-  object-fit: contain;
-  border-radius: 14px;
-  background: #f4f5fb;
-}
-.onlineGrid a {
-  font-size: 11px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  color: var(--sub);
-}
-.generated {
-  width: 100%;
-  max-height: 320px;
-  object-fit: contain;
 }
 .skySheet {
   padding: 20px;
@@ -1119,9 +998,6 @@ button.start {
   .viewfinder {
     min-height: 216px;
     border-radius: 21px;
-  }
-  .pixels {
-    max-height: 48svh;
   }
   .viewfinder > img {
     max-height: 55svh;
@@ -1328,38 +1204,597 @@ button.start {
     transition: none !important;
   }
 }
-.viewfinder {
-  --screenHeight: 73svh;
+
+/* Keep the viewfinder independent of browser bars and out of the control deck. */
+body:has(.cameraScreen) {
+  overflow: hidden;
+  background: #101017;
 }
-@media (max-width: 690px) {
-  .live .viewfinder {
-    --screenHeight: 50svh;
+.cameraScreen {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100svh;
+  height: 100dvh;
+  padding: max(6px, env(safe-area-inset-top)) env(safe-area-inset-right)
+    max(6px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  color: #fafaff;
+  background: #101017;
+  overscroll-behavior: none;
+}
+.cameraTop,
+.cameraBar,
+.cameraModes,
+.guideText {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cameraTop,
+.cameraDeck {
+  margin: 0 auto;
+  width: min(100%, 540px);
+}
+.cameraTop {
+  padding: 5px 16px 12px;
+  gap: 12px;
+}
+.cameraTop strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.05em;
+}
+.glass {
+  width: 44px;
+  flex: none;
+  background: #ffffff10;
+  border: 1px solid #ffffff17;
+  border-radius: 50%;
+  color: white;
+}
+.glass[aria-pressed="true"] {
+  background: #ebe9ff;
+  color: #493bb4;
+}
+.cameraStage {
+  min-width: 0;
+  min-height: 0;
+  background: #070709;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  position: relative;
+  overflow: hidden;
+}
+.cameraStage p {
+  position: absolute;
+  color: #ebebfa;
+  font-size: 14px;
+}
+.cameraStage .pixels {
+  max-width: 100%;
+  max-height: 100%;
+}
+.cameraBar {
+  padding: 4px 12% 8px;
+}
+.shotHint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  font-size: 13px;
+  color: #bbbacc;
+}
+.shotHint button {
+  color: #d2caff;
+}
+.cameraModes {
+  justify-content: center;
+  gap: 5px;
+}
+.cameraModes button {
+  padding: 0 16px;
+  min-height: 38px;
+  font-size: 14px;
+  color: #bdbbca;
+  border-radius: 40px;
+}
+.cameraModes button[aria-pressed="true"] {
+  color: #e1dbff;
+  background: #938afa30;
+  font-weight: 620;
+}
+.guideText {
+  gap: 4px;
+  margin: 8px 10px 6px;
+  background: #22232f;
+  border-radius: 16px;
+  padding: 8px 0;
+}
+.guideText div {
+  font-size: 14px;
+  line-height: 1.5;
+  flex: 1;
+  max-height: 18dvh;
+  overflow: auto;
+}
+.guideText button {
+  width: 42px;
+}
+.guideText b {
+  display: block;
+  color: #b8adff;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .cameraScreen {
+    grid-template-columns: minmax(0, 1fr) min(38%, 300px);
+    grid-template-rows: auto minmax(0, 1fr);
   }
-  .photoPreview .viewfinder {
-    --screenHeight: 36svh;
+  .cameraStage {
+    grid-row: 1/3;
+    grid-column: 1;
   }
-  .photoPreview .options > .tip {
-    order: 1;
+  .cameraTop {
+    grid-column: 2;
+    padding: 2px 8px;
   }
-  .photoPreview .liveCol .row {
-    min-height: 34px;
+  .cameraDeck {
+    align-self: center;
   }
-  .photoPreview .liveCol .link {
+  .cameraBar {
+    padding: 4px 6%;
+  }
+  .cameraModes button {
+    padding: 0 8px;
     font-size: 13px;
   }
-  .options .tabs {
-    gap: 2px;
-  }
-  .options .looks button {
+  .guideText div {
+    max-height: 21dvh;
     font-size: 12px;
   }
-  .options .looks:not(.biglooks) img {
-    height: clamp(65px, 10svh, 92px);
+  .guideText button {
+    width: 30px;
   }
-  .options .looks img {
-    max-width: 100%;
+  .shotHint {
+    font-size: 12px;
   }
-  .options .looks button {
-    min-width: 0;
+}
+
+/* After capture */
+.reviewStart .liveCol,
+.sceneAside {
+  min-width: 0;
+}
+.scenePhoto {
+  width: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  position: relative;
+  background: #161622;
+  display: flex;
+}
+.scenePhoto img {
+  width: 100%;
+  height: min(60svh, 460px);
+  object-fit: contain;
+}
+.scenePhoto svg {
+  color: white;
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  background: #20203688;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  border-radius: 50%;
+}
+.reviewTools {
+  margin-top: 4px;
+}
+.reviewTools .link {
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  min-height: 40px;
+}
+.reviewStart h2 {
+  font-size: 21px;
+  margin-bottom: 5px;
+}
+.reviewStart .autoChoice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.autoChoice input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  vertical-align: middle;
+}
+.pending {
+  padding: 30px 16px;
+  text-align: center;
+  align-items: center;
+}
+.pending svg {
+  color: var(--pri);
+  animation: shimmer 1.4s ease-in-out infinite alternate;
+}
+@keyframes shimmer {
+  from {
+    transform: scale(0.9);
+    opacity: 0.48;
+  }
+  to {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pending svg {
+    animation: none;
+  }
+}
+.sceneResults {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 26px;
+  align-items: start;
+}
+.sceneSummary strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--pri);
+  font-size: 14px;
+}
+.sceneSummary p {
+  font-size: 15px;
+  margin: 6px 0;
+  line-height: 1.55;
+}
+.sceneSummary small svg {
+  color: #ba7720;
+}
+.sceneSummary .scenePhoto {
+  margin-bottom: 14px;
+}
+.sceneSummary .scenePhoto img {
+  height: min(43svh, 380px);
+}
+.enlarged .scenePhoto img {
+  height: auto;
+  max-height: 72svh;
+}
+.reanalyze {
+  min-height: 36px;
+  font-size: 13px;
+}
+.ideaBoard {
+  gap: 12px;
+}
+.ideaTabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.ideaTabs button {
+  font-size: 15px;
+  gap: 4px;
+  padding: 10px 4px;
+  flex-direction: column;
+  text-align: center;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  color: #555875;
+  line-height: 1.3;
+  font-weight: 590;
+}
+.ideaTabs small {
+  font-size: 11px;
+  font-weight: 680;
+  letter-spacing: 0.08em;
+  color: #918eb0;
+}
+.ideaTabs button[aria-pressed="true"] {
+  color: white;
+  border-color: transparent;
+  background: linear-gradient(115deg, #5253df, #765bef);
+  box-shadow: 0 5px 10px #584ce31f;
+}
+.ideaTabs button[aria-pressed="true"] small {
+  color: #e6e5ff;
+}
+.ideaCard,
+.web {
+  padding: 17px;
+  background: white;
+  border-radius: 21px;
+  border: 1px solid var(--line);
+  min-width: 0;
+  width: 100%;
+}
+.ideaCard {
+  gap: 12px;
+}
+.ideaCard .icon {
+  flex: none;
+  width: 39px;
+  min-height: 39px;
+}
+.ideaCard strong {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.ideaCard dl {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.ideaCard dl > div {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 5px;
+}
+.ideaCard dt {
+  font-size: 13px;
+  line-height: 1.8;
+  color: #686b8b;
+}
+.ideaCard dd {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #343650;
+}
+.ideaCard .actions button {
+  padding: 9px 5px;
+  font-size: 14px;
+}
+.aiReference {
+  margin: 0;
+  text-align: center;
+  color: var(--sub);
+  font-size: 12px;
+}
+.aiReference img {
+  display: block;
+  width: 100%;
+  object-fit: contain;
+  max-height: 52svh;
+  margin-bottom: 5px;
+  border-radius: 13px;
+}
+.web {
+  gap: 9px;
+  text-align: left;
+  overflow: hidden;
+}
+.web .field,
+.web .chips button {
+  background: #f4f5fb;
+}
+.web .row > .link {
+  min-height: 34px;
+  font-size: 13px;
+}
+.web small {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.web b svg {
+  color: var(--pri);
+}
+.photoStrip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 9px;
+}
+.photoStrip.spacious {
+  grid-template-columns: 1fr 1fr;
+}
+.photoStrip button,
+.photoStrip img {
+  width: 100%;
+  display: block;
+}
+.photoStrip img {
+  aspect-ratio: 4/5;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #f1f0fc;
+}
+.photoStrip a {
+  font-size: 11px;
+  color: var(--sub);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 2;
+}
+.refDialog {
+  max-width: min(92vw, 520px);
+  max-height: 88dvh;
+  border: none;
+  border-radius: 22px;
+  padding: 17px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.refDialog::backdrop {
+  background: #111126ae;
+}
+.refDialog img {
+  width: 100%;
+  max-height: 53dvh;
+  object-fit: contain;
+  border-radius: 14px;
+}
+@media (max-width: 690px) {
+  .reviewStart .scenePhoto img {
+    height: clamp(180px, 32svh, 310px);
+  }
+  .reviewStart.enlarged .scenePhoto img {
+    height: auto;
+  }
+  .reviewStart .liveCol {
+    width: 100%;
+  }
+  .reviewStart .options {
+    margin-top: 0;
+  }
+  .sceneResults {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .sceneResults:not(.enlarged) .sceneSummary {
+    display: grid;
+    grid-template-columns: 28% minmax(0, 1fr);
+    gap: 13px;
+    align-items: center;
+  }
+  .sceneResults:not(.enlarged) .scenePhoto {
+    margin: 0;
+    border-radius: 15px;
+    background: #e8e8f5;
+  }
+  .sceneResults:not(.enlarged) .scenePhoto img {
+    height: 130px;
+    object-fit: cover;
+  }
+  .sceneSummary p {
+    font-size: 14px;
+    margin: 4px 0;
+  }
+  .sceneSummary small {
+    font-size: 12px;
+  }
+  .sceneAside .reviewTools {
+    gap: 9px;
+    justify-content: flex-start;
+  }
+  .sceneAside .reviewTools a {
+    font-size: 0;
+    gap: 0;
+    width: 33px;
+  }
+  .sceneAside .reviewTools button,
+  .sceneAside .reanalyze {
+    font-size: 12px;
+  }
+  .sceneAside {
+    position: relative;
+  }
+  .sceneAside .reanalyze {
+    position: absolute;
+    right: 0;
+    transform: translateY(-38px);
+  }
+  .sceneAside .reanalyze:active {
+    transform: translateY(-38px) scale(0.98);
+  }
+  .ideaCard,
+  .web {
+    padding: 13px;
+  }
+  .ideaCard dd {
+    font-size: 14px;
+  }
+  .ideaTabs button {
+    font-size: 13px;
+    padding: 9px 5px;
+  }
+  .ideaCard dl {
+    gap: 6px;
+  }
+  .ideaCard strong {
+    font-size: 15px;
+  }
+  .ideaCard dl > div {
+    grid-template-columns: 34px 1fr;
+  }
+  .ideaBoard,
+  .ideaCard {
+    gap: 8px;
+  }
+  .capture:has(.sceneResults) .bar {
+    margin-bottom: 6px;
+    height: 46px;
+  }
+  .ideaCard .actions button {
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+.suggested.web {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  gap: 5px;
+}
+.suggested.web .field,
+.suggested.web .chips button {
+  background: white;
+}
+.suggested.web b {
+  font-size: 15px;
+}
+.suggested.web b small {
+  font-weight: 400;
+}
+.suggested .photoStrip {
+  display: flex;
+  overflow-x: auto;
+  gap: 8px;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  padding: 2px 0;
+}
+.suggested article {
+  flex: 0 0 calc((100% - 20px) / 3.25);
+  scroll-snap-align: start;
+}
+.suggested .spacious article {
+  flex-basis: 46%;
+}
+.suggested .photoStrip img {
+  height: clamp(86px, 13.5svh, 150px);
+  aspect-ratio: auto;
+  object-position: center 36%;
+}
+.suggested .spacious img {
+  height: clamp(130px, 23svh, 225px);
+}
+.suggested .photoStrip button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 12px;
+}
+.providerNote {
+  font-size: 12px;
+}
+@media (max-width: 355px) {
+  .sceneAside .reviewTools {
+    gap: 5px;
+    padding-right: 0;
+  }
+  .sceneAside .reviewTools a {
+    width: 22px;
+  }
+  .sceneAside .reanalyze {
+    gap: 2px;
   }
 }

@@ -1,7 +1,14 @@
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { analyze, editPhoto, ServiceError } from "./provider.mjs";
+import {
+  analyze,
+  analyzeScene,
+  editPhoto,
+  IncompleteSceneError,
+  ServiceError,
+} from "./provider.mjs";
+import { isSceneContext } from "../src/studio/scene.ts";
 
 const base = "/api/portrait";
 const minute = 60_000;
@@ -47,6 +54,7 @@ function validPhoto(photo) {
 export function createPortraitServer({
   env = process.env,
   planProvider = analyze,
+  sceneProvider = analyzeScene,
   imageProvider = editPhoto,
   now = Date.now,
 } = {}) {
@@ -70,16 +78,19 @@ export function createPortraitServer({
     while (starts.length && t - starts[0] >= day) starts.shift();
   }
   const timer = setInterval(clean, minute).unref();
-  function reserve(ip, slots = 1) {
+  function countCalls(ip, slots = 1) {
     clean();
     const rate = callers.get(ip) ?? { count: 0, until: now() + 10 * minute };
     if (starts.length + slots > parsedLimit)
       throw fail(429, "今日 AI 体验额度已用完，请稍后再来。");
-    if (rate.count + slots > 8 || active >= 3)
-      throw fail(429, "当前请求较多，请稍后再试。");
+    if (rate.count + slots > 8) throw fail(429, "当前请求较多，请稍后再试。");
     for (let i = 0; i < slots; i++) starts.push(now());
     rate.count += slots;
     callers.set(ip, rate);
+  }
+  function reserve(ip, slots = 1) {
+    if (active >= 3) throw fail(429, "当前请求较多，请稍后再试。");
+    countCalls(ip, slots);
     active++;
   }
   const server = createServer(async (req, res) => {
@@ -122,15 +133,62 @@ export function createPortraitServer({
         return send(200, { configured: Boolean(env.OPENAI_API_KEY) });
       if (
         req.method !== "POST" ||
-        ![base + "/plan", base + "/reference"].includes(path)
+        ![base + "/plan", base + "/scene", base + "/reference"].includes(path)
       )
         throw fail(404, "找不到接口。");
       const key = env.OPENAI_API_KEY;
-      if (!key) throw fail(503, "网站正在连接 AI 服务，可先查看窗边人像示例。");
+      if (!key) throw fail(503, "此站点尚未配置 AI 服务，可先手动找参考图。");
       const ip =
         (env.RENDER && typeof req.headers["x-forwarded-for"] === "string"
           ? req.headers["x-forwarded-for"].split(",").at(-1).trim()
           : req.socket.remoteAddress) || "local";
+      if (path === base + "/scene") {
+        const data = await readJson(req, 2_550_000);
+        if (!validPhoto(data?.photo) || !isSceneContext(data.context))
+          throw fail(400, "照片或拍摄偏好无效，请重新选择照片。");
+        // One vision call covers all three ideas. A reference is charged only on demand.
+        reserve(ip);
+        try {
+          const input = {
+            key,
+            visionModel: env.OPENAI_VISION_MODEL || "gpt-5.4-mini",
+            photo: data.photo,
+            context: data.context,
+            signal: AbortSignal.any([
+              aborted.signal,
+              AbortSignal.timeout(90_000),
+            ]),
+          };
+          let analysis;
+          try {
+            analysis = await sceneProvider(input);
+          } catch (error) {
+            // Only retry an incomplete set of ideas. Keep the same deadline and charge the
+            // second call against both quotas without starting another concurrent operation.
+            if (
+              !(error instanceof IncompleteSceneError) ||
+              input.signal.aborted
+            )
+              throw error;
+            countCalls(ip);
+            analysis = await sceneProvider({ ...input, retry: true });
+          }
+          if (aborted.signal.aborted) return;
+          const ticket = randomUUID();
+          tickets.set(ticket, {
+            analysis,
+            photo: data.photo,
+            orientation: data.context.orientation,
+            expires: now() + 10 * minute,
+            remaining: analysis.ideas.map(() => 2),
+            busy: false,
+          });
+          send(200, { analysis, ticket });
+        } finally {
+          active--;
+        }
+        return;
+      }
       if (path === base + "/plan") {
         const data = await readJson(req, 2_550_000);
         if (
@@ -174,26 +232,45 @@ export function createPortraitServer({
       if (!entry || entry.expires <= now())
         throw fail(410, "这次生成会话已结束，请重新分析现场照。");
       if (entry.busy) throw fail(409, "这张参考成片正在生成。");
-      reserve(ip, entry.attempts === 0 ? 0 : 1);
+      const index = data.idea;
+      if (entry.analysis) {
+        if (
+          !Number.isInteger(index) ||
+          index < 0 ||
+          index >= entry.remaining.length
+        )
+          throw fail(400, "请先选择一个拍摄方案。");
+        if (!entry.remaining[index])
+          throw fail(410, "这个方案的生图次数已用完。");
+      }
+      reserve(ip, !entry.analysis && entry.attempts === 0 ? 0 : 1);
       entry.busy = true;
-      entry.attempts++;
+      if (entry.analysis) entry.remaining[index]--;
+      else entry.attempts++;
       try {
         const image = await imageProvider({
           key,
           imageModel: env.OPENAI_IMAGE_MODEL || "gpt-image-2.5-sunburst",
           photo: entry.photo,
-          plan: entry.plan,
+          plan: entry.analysis
+            ? { ...entry.analysis.ideas[index], light: entry.analysis.light }
+            : entry.plan,
+          orientation: entry.orientation,
           signal: AbortSignal.any([
             aborted.signal,
             AbortSignal.timeout(240_000),
           ]),
         });
-        tickets.delete(data.ticket);
+        if (entry.analysis) entry.remaining[index] = 0;
+        else tickets.delete(data.ticket);
         send(200, { image });
       } finally {
         active--;
         entry.busy = false;
-        if (entry.attempts >= 2) tickets.delete(data.ticket);
+        if (
+          entry.analysis ? !entry.remaining.some(Boolean) : entry.attempts >= 2
+        )
+          tickets.delete(data.ticket);
       }
     } catch (err) {
       send(err instanceof ServiceError ? err.status : 500, {

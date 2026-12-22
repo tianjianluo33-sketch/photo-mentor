@@ -1,0 +1,108 @@
+import {
+  groups,
+  looks,
+  priority,
+  subjects,
+  type Guide,
+  type Look,
+  type Profile,
+  type Subject,
+} from "./vision.ts";
+
+export const sources = ["user", "environment", "album"] as const;
+export type ShotSource = (typeof sources)[number];
+export const subjectsWithAuto = ["自动", ...subjects] as const;
+export type Focus = (typeof subjectsWithAuto)[number];
+
+export type SceneContext = {
+  source: ShotSource;
+  focus: Focus;
+  orientation: "vertical" | "horizontal" | "square";
+  group: string;
+  tastes: Look[];
+};
+
+export function sceneContext(
+  profile: Profile,
+  source: ShotSource,
+  focus: Focus,
+  width: number,
+  height: number,
+): SceneContext {
+  // Only send the names of preferred styles, never the history or the entire profile.
+  const liked = new Set([
+    ...profile.likes,
+    ...(profile.remember ? profile.history : []),
+  ]);
+  return {
+    source,
+    focus,
+    orientation:
+      width === height ? "square" : width > height ? "horizontal" : "vertical",
+    group: profile.group,
+    tastes: priority(profile)
+      .filter((look) => liked.has(look))
+      .slice(0, 2),
+  };
+}
+
+export function isSceneContext(value: unknown): value is SceneContext {
+  if (!value || typeof value !== "object") return false;
+  const v = value as SceneContext;
+  return (
+    sources.includes(v.source) &&
+    subjectsWithAuto.includes(v.focus) &&
+    ["vertical", "horizontal", "square"].includes(v.orientation) &&
+    groups.includes(v.group) &&
+    Array.isArray(v.tastes) &&
+    v.tastes.length <= 2 &&
+    v.tastes.every((t) => looks.includes(t))
+  );
+}
+
+export type Idea = Guide & {
+  title: string;
+  why: string;
+  query: string;
+  look: Look;
+};
+
+export type SceneAnalysis = {
+  subject: Subject;
+  observation: string;
+  light: string;
+  ideas: Idea[];
+};
+
+const short = (s: unknown): s is string =>
+  typeof s === "string" && s.trim().length > 0 && s.length <= 220;
+
+// Automatic queries are short photographic keywords, never URLs, numbers or OCR.
+export const queryPattern = "^[a-zA-Z]+( [a-zA-Z]+){1,4}$";
+const safeWords = new RegExp(queryPattern);
+
+export function isSceneAnalysis(value: unknown): value is SceneAnalysis {
+  if (!value || typeof value !== "object") return false;
+  const v = value as SceneAnalysis;
+  return (
+    subjects.includes(v.subject) &&
+    short(v.observation) &&
+    short(v.light) &&
+    Array.isArray(v.ideas) &&
+    v.ideas.length === 3 &&
+    v.ideas.every(
+      (i) =>
+        i &&
+        looks.includes(i.look) &&
+        [i.title, i.why, i.camera, i.pose, i.stop, i.settings, i.query].every(
+          short,
+        ) &&
+        i.query.length <= 64 &&
+        safeWords.test(i.query),
+    ) &&
+    (["title", "camera", "query"] as const).every(
+      (key) =>
+        new Set(v.ideas.map((i) => i[key].trim().toLowerCase())).size === 3,
+    )
+  );
+}
