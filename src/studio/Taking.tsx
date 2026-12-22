@@ -34,6 +34,9 @@ import {
   type Guide,
 } from "./vision";
 import type { ShotSource } from "./scene";
+import { referenceTarget, type Target } from "./poses/body";
+import { planTarget } from "./poses/plan";
+import { PoseDemo } from "./poses/PoseDemo";
 
 export type Entry = "quick" | "creative" | "sample" | "file" | "web" | "guide";
 const sample = "./portrait-example/window-scene.webp";
@@ -197,6 +200,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       : null,
   );
   const [guide, setGuide] = useState<Guidance>();
+  const lookup = useRef<AbortController | null>(null);
   const [result, finish] = useState<Result | null>(null);
   const [auto, allow] = useState(false);
   const [busy, wait] = useState(false);
@@ -229,8 +233,10 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
     if (result) {
       if (result.guided) finish(null);
       else start("quick");
-    } else if (guide && how !== "guide") setGuide(undefined);
-    else if (scene && !scene.demo) start("creative");
+    } else if (guide && how !== "guide") {
+      lookup.current?.abort();
+      setGuide(undefined);
+    } else if (scene && !scene.demo) start("creative");
     else exit();
   }
   function upload(intent: CameraMode) {
@@ -243,6 +249,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }
   async function follow(s: Selection, preview = false) {
     const id = ++seq.current;
+    lookup.current?.abort();
     wait(true);
     note("");
     try {
@@ -251,18 +258,62 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       if (id !== seq.current) return;
       const overlay =
         ref && image ? { ...ref, outline: trace(image) } : undefined;
+      // A concrete reference owns the pose. A previous idea may describe
+      // a different person or action and must not fill missing landmarks.
+      const external = ref && !ref.plan;
       chosen.current = s;
       setGuide({
-        name: s.idea?.title ?? ref?.name ?? "轮廓带拍",
-        plan: s.idea ?? ref?.plan ?? manualGuide,
+        name: external
+          ? "参考图带拍"
+          : (s.idea?.title ?? ref?.name ?? "轮廓带拍"),
+        plan: ref ? (ref.plan ?? manualGuide) : (s.idea ?? manualGuide),
         ref: overlay,
+        target: !ref && s.idea?.motion ? planTarget(s.idea.motion) : undefined,
+        detecting: !!overlay,
       });
       if (!preview) open("follow");
+      if (overlay && image) void identify(overlay, image);
     } catch {
       if (id === seq.current)
         note("这张图暂时无法读取轮廓，请换一张或直接按方案拍。");
     } finally {
       if (id === seq.current) wait(false);
+    }
+  }
+  async function identify(
+    ref: NonNullable<Guidance["ref"]>,
+    image: HTMLImageElement,
+  ) {
+    const controller = new AbortController();
+    lookup.current = controller;
+    const update = (target?: Target, reason?: string) => {
+      if (controller.signal.aborted) return;
+      setGuide((current) =>
+        current?.ref === ref
+          ? { ...current, detecting: false, target, reason }
+          : current,
+      );
+    };
+    const timer = setTimeout(() => {
+      update(undefined, "姿势加载超时，仍可使用轮廓和叠图。");
+      controller.abort();
+    }, 30000);
+    try {
+      const { detectReference } = await import("./poses/detect");
+      const detected = await detectReference(image, controller.signal);
+      const target = referenceTarget(
+        detected,
+        image.naturalWidth,
+        image.naturalHeight,
+      );
+      update(
+        target,
+        target ? undefined : "没找到清晰的人物姿势，已保留原图轮廓。",
+      );
+    } catch {
+      update(undefined, "姿势识别暂不可用，仍可使用轮廓和叠图。");
+    } finally {
+      clearTimeout(timer);
     }
   }
   function capture(src: string, source: ShotSource, mode: CameraMode) {
@@ -314,10 +365,12 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
     }
   }
   useEffect(() => {
-    if (how === "file" && navigator.userActivation?.isActive) upload("creative");
+    if (how === "file" && navigator.userActivation?.isActive)
+      upload("creative");
     if (how === "guide") void follow({ subject: "人像", ref: sampleRef }, true);
     return () => {
       seq.current++;
+      lookup.current?.abort();
     };
   }, []);
   useEffect(() => {
@@ -359,7 +412,10 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
               exit();
               return;
             }
-            if (!error && scene) setGuide(undefined);
+            if (!error && (scene || web)) {
+              lookup.current?.abort();
+              setGuide(undefined);
+            }
             open(null);
             note(error || "");
           }}
@@ -393,6 +449,28 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
           </p>
         )}
         {busy && <small role="status">正在准备照片…</small>}
+        {web && !scene && (
+          <div hidden={!!guide || !!result}>
+            <div className="stack startPane">
+              <WebPhotos
+                subject={profile.subject}
+                useRefImage={(ref) =>
+                  void follow({ subject: profile.subject, ref })
+                }
+              />
+              <button
+                className="link"
+                onClick={() => importRef({ subject: profile.subject })}
+              >
+                <Images size={16} />
+                导入参考图
+              </button>
+              <button className="soft" onClick={() => browse(false)}>
+                改用自己的现场照
+              </button>
+            </div>
+          </div>
+        )}
         {scene && (
           <div hidden={!!guide || !!result}>
             <CreativeReview
@@ -435,8 +513,15 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
             )}
             <h2>{guide.name}</h2>
             <p>
-              {guide.plan.camera} {guide.plan.pose}
+              {guide.target?.screen
+                ? "按参考图的肩膀和手腕标记安排站位。"
+                : guide.plan.camera + " " + guide.plan.pose}
             </p>
+            {guide.detecting && (
+              <small role="status">正在本机识别参考图姿势…</small>
+            )}
+            {guide.reason && <small role="status">{guide.reason}</small>}
+            {guide.target && !camera && <PoseDemo target={guide.target} />}
             {ref?.href && (
               <a href={ref.href} target="_blank" rel="noreferrer">
                 原作与许可
@@ -467,77 +552,54 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
               </button>
             )}
           </div>
-        ) : !scene && !camera ? (
+        ) : !scene && !camera && !web ? (
           <div className="stack startPane">
-            {web ? (
-              <>
-                <WebPhotos
-                  subject={profile.subject}
-                  useRefImage={(ref) =>
-                    void follow({ subject: profile.subject, ref }, true)
-                  }
-                />
-                <button
-                  className="link"
-                  onClick={() => importRef({ subject: profile.subject })}
-                >
-                  <Images size={16} />
-                  导入参考图
-                </button>
-                <button className="soft" onClick={() => browse(false)}>
-                  改用自己的现场照
-                </button>
-              </>
-            ) : (
-              <>
-                <div className="startPicture">
-                  {busy ? (
-                    <Aperture size={60} />
-                  ) : (
-                    <Buddy tone={tone} mood="wink" />
-                  )}
-                </div>
-                <h2>{quick ? "准备好就拍吧" : "先拍一张现场照"}</h2>
-                <p>
-                  {quick
-                    ? "按快门后可回看和保存。"
-                    : "拍下来或从相册选图，再让 AI 分析现场、找参考图。"}
-                </p>
-                <div className="row actions">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => start(quick ? "quick" : "creative")}
-                  >
-                    <Camera size={18} />
-                    打开相机
-                  </button>
-                  <button
-                    className="soft"
-                    disabled={busy}
-                    onClick={() => upload(quick ? "quick" : "creative")}
-                  >
-                    <Images size={17} />
-                    选现场照
-                  </button>
-                </div>
-                {!quick && (
-                  <button
-                    className="link"
-                    disabled={busy}
-                    onClick={() =>
-                      setScene({
-                        id: ++seq.current,
-                        src: sample,
-                        source: "album",
-                        demo: true,
-                      })
-                    }
-                  >
-                    体验窗边人像样片
-                  </button>
-                )}
-              </>
+            <div className="startPicture">
+              {busy ? (
+                <Aperture size={60} />
+              ) : (
+                <Buddy tone={tone} mood="wink" />
+              )}
+            </div>
+            <h2>{quick ? "准备好就拍吧" : "先拍一张现场照"}</h2>
+            <p>
+              {quick
+                ? "按快门后可回看和保存。"
+                : "拍下来或从相册选图，再让 AI 分析现场、找参考图。"}
+            </p>
+            <div className="row actions">
+              <button
+                className="primary"
+                disabled={busy}
+                onClick={() => start(quick ? "quick" : "creative")}
+              >
+                <Camera size={18} />
+                打开相机
+              </button>
+              <button
+                className="soft"
+                disabled={busy}
+                onClick={() => upload(quick ? "quick" : "creative")}
+              >
+                <Images size={17} />
+                选现场照
+              </button>
+            </div>
+            {!quick && (
+              <button
+                className="link"
+                disabled={busy}
+                onClick={() =>
+                  setScene({
+                    id: ++seq.current,
+                    src: sample,
+                    source: "album",
+                    demo: true,
+                  })
+                }
+              >
+                体验窗边人像样片
+              </button>
             )}
           </div>
         ) : null}

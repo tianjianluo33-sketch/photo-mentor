@@ -4,6 +4,7 @@ import type { Subject, Guide } from "./vision";
 import { searchPhotos, type Result } from "./search";
 import { similarPhotos, type RankedPhoto } from "./similar";
 import type { SceneAnalysis } from "./scene";
+import { stillJPEG } from "./CameraView";
 
 export type Reference = {
   src: string;
@@ -41,7 +42,19 @@ function Preview({
   usePhoto: (src: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const photo = useRef<HTMLImageElement>(null);
+  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
   const [src, display] = useState(item.src);
+  function follow() {
+    if (!photo.current || state !== "ready") return;
+    try {
+      // Freeze exactly the photo the user inspected. No second request
+      // to a remote host when opening, swapping modes or retaking.
+      usePhoto(stillJPEG(photo.current, 1600, 0.97));
+    } catch {
+      setState("failed");
+    }
+  }
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -60,9 +73,13 @@ function Preview({
           </button>
         </div>
         <img
+          ref={photo}
           src={src}
+          onLoad={() => setState("ready")}
           onError={() => {
-            if (item.thumbnail) display(item.thumbnail);
+            if (item.thumbnail && src !== item.thumbnail)
+              display(item.thumbnail);
+            else setState("failed");
           }}
           alt={item.name}
           crossOrigin="anonymous"
@@ -82,7 +99,14 @@ function Preview({
             {item.licence}
           </a>
         </small>
-        <button className="primary" onClick={() => usePhoto(src)}>
+        {state === "failed" && (
+          <small role="alert">这张图暂时无法读取，请换一张参考图。</small>
+        )}
+        <button
+          className="primary"
+          disabled={state !== "ready"}
+          onClick={follow}
+        >
           <Scan size={18} />
           用这张轮廓带拍
         </button>

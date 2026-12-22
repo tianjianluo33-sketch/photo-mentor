@@ -1315,17 +1315,17 @@ body:has(.cameraScreen) {
   border-radius: 16px;
   padding: 8px 0;
 }
-.guideText div {
+.guideText > div {
   font-size: 14px;
   line-height: 1.5;
   flex: 1;
   max-height: 18dvh;
   overflow: auto;
 }
-.guideText button {
+.guideText > button {
   width: 42px;
 }
-.guideText b {
+.guideText > div b {
   display: block;
   color: #b8adff;
   font-size: 12px;
@@ -1354,11 +1354,11 @@ body:has(.cameraScreen) {
     padding: 0 8px;
     font-size: 13px;
   }
-  .guideText div {
+  .guideText > div {
     max-height: 21dvh;
     font-size: 12px;
   }
-  .guideText button {
+  .guideText > button {
     width: 30px;
   }
   .shotHint {

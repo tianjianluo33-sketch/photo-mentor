@@ -510,6 +510,41 @@ test("album plans keep the shooting cue without echoed field instructions", asyn
   await assert.rejects(run(), { status: 502 });
 });
 
+test("only person plans carry a validated demonstration and explicit hand poses win", async (t) => {
+  const result = { ...structuredClone(sample), usable: true, subject: "人像" };
+  const motion = {
+    stance: "正立",
+    torso: 0,
+    gaze: 0,
+    left: "自然下垂",
+    right: "自然下垂",
+  } as const;
+  result.ideas[0].pose = "人站直，杯子放胸前，脸微微朝镜头。";
+  result.ideas[0].motion = motion;
+  result.ideas[1].motion = { ...motion, torso: -80, gaze: 80 };
+  result.ideas[2].motion = null;
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      output: [
+        { content: [{ type: "output_text", text: JSON.stringify(result) }] },
+      ],
+    }),
+  );
+  const run = () =>
+    analyzeScene({
+      key: "fixture",
+      visionModel: "fixture",
+      photo,
+      context: { ...context, source: "album" },
+    });
+  const { ideas } = await run();
+  assert.deepEqual(ideas[0].motion, { ...motion, left: "胸前", right: "胸前" });
+  assert.equal(ideas[1].motion, undefined);
+  assert.equal(ideas[2].motion, undefined);
+  result.subject = "静物";
+  assert.equal((await run()).ideas[0].motion, undefined);
+});
+
 test("scene analysis alone spends one slot. Each optional image is bound to a different server-side plan and expires", async (t) => {
   let now = 0;
   const edits: number[] = [];

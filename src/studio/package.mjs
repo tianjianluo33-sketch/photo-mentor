@@ -10,11 +10,13 @@ const result = await build({
   define: { "import.meta.env.VITE_PORTRAIT_API_ORIGIN": "undefined" },
   build: {
     write: false,
-    assetsInlineLimit: 900000,
+    // Preserve the local-only build even for the pose model and WASM runtimes.
+    assetsInlineLimit: 15 * 1024 * 1024,
+    modulePreload: false,
     cssCodeSplit: false,
     rolldownOptions: {
       input: "src/studio/main.tsx",
-      output: { format: "iife", codeSplitting: false },
+      output: { format: "es", codeSplitting: false },
     },
   },
 });
@@ -30,15 +32,23 @@ for (const n of ["scene", "portrait", "pose", "position"]) {
       (await readFile("public/" + path)).toString("base64"),
   );
 }
+const notices = await readFile("public/pose-license.txt", "utf8");
 const page = (await readFile("studio.html", "utf8"))
+  .replace(/\s*<link rel="(?:manifest|icon|apple-touch-icon)"[^>]*>/g, "")
   .replace("</head>", () => "<style>" + css + "</style></head>")
   .replace(
     /<script type="module".*?<\/script>/,
-    () => "<script>" + js.replaceAll("</script", "<\\/script") + "</script>",
+    () =>
+      '<script type="text/plain" id="pose-licenses">' +
+      notices +
+      '</script><script type="module">' +
+      js.replaceAll("</script", "<\\/script") +
+      "</script>",
   );
 if (
   !page.includes("data:image/jpeg;base64,") ||
-  page.includes("./portrait-example/")
+  page.includes("./portrait-example/") ||
+  /\/assets\/(vision_wasm|pose_landmarker)/.test(page)
 )
   throw Error("Check bundled media");
 await mkdir("output/frame-studio", { recursive: true });

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PoseDemo } from "./poses/PoseDemo";
+import { planTarget } from "./poses/plan";
 import {
   Camera,
   Scan,
@@ -63,6 +65,13 @@ const lesson: SceneAnalysis = {
   ideas: [
     {
       title: "捧杯回眸",
+      motion: {
+        stance: "半身",
+        torso: -36,
+        gaze: 0,
+        left: "胸前",
+        right: "胸前",
+      },
       why: "拍到转头一瞬间的自然表情。",
       camera: "手机抬到眼睛高度，向右挪一步，让竖梁离开头顶。",
       pose: "肩膀朝窗，杯子捧到胸前，回头看镜头，轻轻笑一下。",
@@ -83,6 +92,13 @@ const lesson: SceneAnalysis = {
     },
     {
       title: "窗框留白",
+      motion: {
+        stance: "正立",
+        torso: -50,
+        gaze: -75,
+        left: "腹前",
+        right: "腹前",
+      },
       why: "把人放在画面右侧，给窗外的光留空间。",
       camera: "后退一步，手机放到胸口高度，横向取景。",
       pose: "靠近窗边，身体侧过来，视线越过窗框看向远处。",
@@ -127,6 +143,13 @@ export function CreativeReview({
   const req = useRef<AbortController | null>(null);
   const automatic = useRef(auto && shot.source !== "album" && !shot.demo);
   const idea = analysis?.ideas[selected];
+  const model = useMemo(
+    () =>
+      analysis?.subject === "人像" && idea?.motion
+        ? planTarget(idea.motion)
+        : undefined,
+    [analysis, idea],
+  );
   const subject = analysis?.subject ?? profile.subject;
   const choice = { idea, subject };
   const demo = analysis === lesson;
@@ -411,6 +434,7 @@ export function CreativeReview({
           large={prefersLarge(profile)}
           useRefImage={(ref) => follow({ ...choice, ref })}
         />
+        {model && <PoseDemo target={model} />}
         <div className="ideaCard stack">
           <div className="row between">
             <strong>{idea.why}</strong>

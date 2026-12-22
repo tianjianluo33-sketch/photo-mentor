@@ -10,6 +10,9 @@ import {
 } from "lucide-react";
 import { canvas, dimensions, type Guide, type Source } from "./vision";
 import type { Reference } from "./References";
+import type { Target } from "./poses/body";
+import { Skeleton } from "./poses/Skeleton";
+import { PoseDemo } from "./poses/PoseDemo";
 
 export type Lens = "environment" | "user";
 export type CameraMode = "creative" | "quick" | "follow";
@@ -17,6 +20,9 @@ export type Guidance = {
   name: string;
   plan: Guide;
   ref?: Reference & { outline: string };
+  detecting?: boolean;
+  target?: Target;
+  reason?: string;
 };
 
 export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
@@ -61,13 +67,16 @@ export function CameraView({
   const [ready, setReady] = useState(false);
   const [grid, toggleGrid] = useState(true);
   const [ratio, resize] = useState(0.75);
-  const [overlay, setOverlay] = useState<"轮廓" | "叠图" | "关闭">("轮廓");
-  const [step, go] = useState(0);
+  const [chosen, setOverlay] = useState<"火柴人" | "轮廓" | "叠图" | "关闭">();
+  const [manualStep, go] = useState<number>();
   const [instructions, showInstructions] = useState(true);
   const [error, note] = useState("");
   const close = useRef(onClose);
   close.current = onClose;
   const ref = guide?.ref;
+  const target = guide?.target;
+  const overlay = chosen ?? (target?.screen ? "火柴人" : "轮廓");
+  const step = manualStep ?? (target ? 1 : 0);
   const actualLens = useRef<Lens>(lens);
   useEffect(() => {
     const v = video.current!;
@@ -176,7 +185,10 @@ export function CameraView({
             }}
           />
           {ready && grid && <span className="rules" />}
-          {ready && ref && overlay !== "关闭" && (
+          {ready && target?.screen && overlay === "火柴人" && (
+            <Skeleton target={target} />
+          )}
+          {ready && ref && (overlay === "轮廓" || overlay === "叠图") && (
             <img
               className={"ghost " + (overlay === "叠图" ? "faint" : "")}
               crossOrigin="anonymous"
@@ -190,18 +202,29 @@ export function CameraView({
       </div>
       <div className="cameraDeck">
         {error && <small role="alert">{error}</small>}
+        {(guide?.detecting || guide?.reason) && (
+          <div className="poseStatus" role="status">
+            {guide.detecting ? "正在本机识别参考图姿势…" : guide.reason}
+          </div>
+        )}
         {guide && !instructions ? null : guide && lines ? (
-          <div className="guideText">
+          <div
+            className={"guideText" + (target && step === 1 ? " hasActor" : "")}
+          >
             <button onClick={() => go((step + 3) % 4)} aria-label="上一步">
               <ChevronLeft />
             </button>
-            <div aria-live="polite">
-              <b>
-                {step + 1}/4 ·{" "}
-                {["调整机位", "安排主体", "确定构图", "拍摄参数"][step]}
-              </b>
-              {lines[step]}
-            </div>
+            {target && step === 1 ? (
+              <PoseDemo target={target} compact />
+            ) : (
+              <div aria-live="polite">
+                <b>
+                  {step + 1}/4 ·{" "}
+                  {["调整机位", "安排主体", "确定构图", "拍摄参数"][step]}
+                </b>
+                {lines[step]}
+              </div>
+            )}
             <button onClick={() => go((step + 1) % 4)} aria-label="下一步">
               <ChevronRight />
             </button>
@@ -268,6 +291,18 @@ export function CameraView({
           </div>
         ) : ref ? (
           <div className="cameraModes">
+            {target?.screen && (
+              <button
+                aria-pressed={overlay === "火柴人"}
+                onClick={() => {
+                  setOverlay("火柴人");
+                  showInstructions(true);
+                  go(1);
+                }}
+              >
+                火柴人
+              </button>
+            )}
             {(["轮廓", "叠图", "关闭"] as const).map((o) => (
               <button
                 key={o}

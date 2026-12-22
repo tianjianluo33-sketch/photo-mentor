@@ -8,6 +8,7 @@ import {
   type Profile,
   type Subject,
 } from "./vision.ts";
+import { validMotion, type Motion } from "./poses/plan.ts";
 
 export const sources = ["user", "environment", "album"] as const;
 export type ShotSource = (typeof sources)[number];
@@ -61,6 +62,7 @@ export function isSceneContext(value: unknown): value is SceneContext {
 }
 
 export type Idea = Guide & {
+  motion?: Motion | null;
   title: string;
   why: string;
   query: string;
@@ -182,6 +184,7 @@ export function isSceneAnalysis(value: unknown): value is SceneAnalysis {
       (i) =>
         i &&
         looks.includes(i.look) &&
+        (i.motion == null || validMotion(i.motion)) &&
         [i.title, i.why, i.camera, i.pose, i.stop, i.settings, i.query].every(
           short,
         ) &&

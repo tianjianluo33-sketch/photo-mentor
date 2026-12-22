@@ -11,6 +11,12 @@ import {
   queryPattern,
 } from "../src/studio/scene.ts";
 import { looks, recipes, subjects } from "../src/studio/vision.ts";
+import {
+  alignMotion,
+  gestures,
+  stances,
+  validMotion,
+} from "../src/studio/poses/plan.ts";
 
 export class ServiceError extends Error {
   constructor(status, message) {
@@ -251,7 +257,22 @@ const sceneSchema = (front) =>
           description:
             "直接给用户一句现场口令，省略分类、字段名与写作要求。风景用可见景物说明前景位置或线条走向，静物说明摆放或纹理，他拍人像说明姿势与表情，前置自拍人像留空。",
         },
-        ...(front ? { selfiePose } : {}),
+        ...(front
+          ? { selfiePose }
+          : {
+              motion: {
+                anyOf: [
+                  obj({
+                    stance: choice(stances),
+                    torso: { type: "integer", minimum: -90, maximum: 90 },
+                    gaze: { type: "integer", minimum: -90, maximum: 90 },
+                    left: choice(gestures),
+                    right: choice(gestures),
+                  }),
+                  { type: "null" },
+                ],
+              },
+            }),
         stop: sceneText,
         settings: sceneText,
         query: { type: "string", pattern: queryPattern, maxLength: 64 },
@@ -286,6 +307,9 @@ export async function analyzeScene({
     schema: sceneSchema(context.source === "user"),
     instructions: [
       sceneInstructions,
+      context.source === "user"
+        ? ""
+        : "每个可表达的单人人像方案都要给出三维示范 motion，含侧身和半身。根据这个方案要求摆出的姿势填写，逐一比对 pose 里的站姿、左右手位置和视线。左右手按被拍者自身区分，例如双手在胸前捧杯则 left 和 right 都填胸前。torso 和 gaze 分别是躯干和脸相对镜头的水平朝向，正对镜头为 0，朝画面左为负，右为正，两角相差不超过 85 度。多人、仅手部、风景、静物或无法用枚举表达的动作填 null。不要为凑动作而修改方案。",
       context.source === "user" ? selfieInstructions : "",
       retry
         ? "上次结构检查未通过。请为三张照片分别设计拍法，三个 title、三个 camera、三个 query 必须各不相同。除前置自拍人像的 pose 外，每一栏都必须包含有效内容。"
@@ -317,6 +341,13 @@ export async function analyzeScene({
   if (Array.isArray(result?.ideas)) {
     for (const idea of result.ideas) {
       if (!idea || typeof idea !== "object") continue;
+      if (
+        result.subject !== "人像" ||
+        context.source === "user" ||
+        !validMotion(idea.motion)
+      )
+        delete idea.motion;
+      else idea.motion = alignMotion(idea.motion, idea.pose);
       // A model can echo the field instruction before the actual shooting cue.
       if (typeof idea.pose === "string")
         idea.pose = idea.pose.replace(
