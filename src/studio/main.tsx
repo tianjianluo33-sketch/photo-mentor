@@ -2,25 +2,18 @@ import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Aperture,
-  CloudSun,
-  ChevronRight,
   ChevronLeft,
-  Sparkles,
-  Images,
-  MoveUpRight,
-  BookOpen,
-  Scan,
-  Globe,
   ArrowRight,
   ChevronDown,
   Send,
   RotateCcw,
   Check,
-  SlidersHorizontal,
 } from "lucide-react";
 import { Taking, type Entry } from "./Taking";
 import { Buddy } from "./buddy";
 import { Weather } from "./Weather";
+import { cities } from "./sky";
+import { SunsetHome, useDisplay } from "./Sunset";
 import {
   readProfile,
   groups,
@@ -32,10 +25,11 @@ import {
   type Profile,
 } from "./vision";
 import "./studio.css";
+import "./sunset.css";
 
 type Screen = Entry | "home" | "profile" | "weather" | "learn" | "buddy";
 type Tone = "iris" | "rose" | "aqua";
-type Nav = (s: Screen) => void;
+export type Nav = (s: Screen) => void;
 const key = "frame.studio.v1";
 const choices: Tone[] = ["iris", "rose", "aqua"];
 function read() {
@@ -205,11 +199,13 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
 function Preferences({
   p,
   tone,
+  appearance,
   save,
   clear,
 }: {
   p: Profile;
   tone: Tone;
+  appearance: React.ReactNode;
   save: (p: Profile, t: Tone) => void;
   clear: () => void;
 }) {
@@ -218,6 +214,7 @@ function Preferences({
     [confirm, ask] = useState(false);
   return (
     <div className="stack prefs">
+      {appearance}
       <div className="tip">
         <Buddy tone={t} mood="happy" />
         <p>你负责挑喜欢的。下次拍照，我会把常用的风格往前排。</p>
@@ -337,118 +334,9 @@ function Preferences({
     </div>
   );
 }
-function Home({ goto, p, tone }: { goto: Nav; p: Profile; tone: Tone }) {
-  return (
-    <div className="home">
-      <header className="row between">
-        <div className="brand">
-          <Aperture strokeWidth={2.3} />
-          FRAME
-        </div>
-        <div className="row">
-          <button className="weatherBtn" onClick={() => goto("weather")}>
-            <CloudSun size={19} />
-            天气与光线
-          </button>
-          <button
-            className="icon"
-            onClick={() => goto("profile")}
-            aria-label="拍摄偏好"
-          >
-            <SlidersHorizontal size={19} />
-          </button>
-        </div>
-      </header>
-      <div className="lead">
-        <h1>开始拍摄</h1>
-        <button className="link" onClick={() => goto("file")}>
-          <Images size={17} />
-          从相册开始
-        </button>
-      </div>
-      <div className="modes">
-        <section className="creative">
-          <div className="prints" aria-hidden="true">
-            <div />
-            <div />
-            <div />
-          </div>
-          <div className="copy">
-            <h2>
-              <Sparkles size={19} />
-              创意拍摄
-            </h2>
-            <p>
-              对准眼前的场景，
-              <br />
-              选个喜欢的拍法。
-            </p>
-            <button className="start" onClick={() => goto("creative")}>
-              开始取景 <ArrowRight size={17} />
-            </button>
-          </div>
-        </section>
-        <button className="quick" onClick={() => goto("quick")}>
-          <div className="cameraArt">
-            <div className="housing">
-              <i />
-              <div className="lens">
-                <div />
-              </div>
-            </div>
-          </div>
-          <div className="copy">
-            <h2>快速拍照</h2>
-            <p>打开相机，直接拍。</p>
-          </div>
-          <span>
-            <MoveUpRight size={22} />
-          </span>
-        </button>
-      </div>
-      <div className="row strip between">
-        <button className="link" onClick={() => goto("sample")}>
-          用窗边人像试拍 <ChevronRight size={15} />
-        </button>
-        <button className="link" onClick={() => goto("profile")}>
-          {p.ready ? "我的拍摄偏好" : "设置我的拍摄偏好"}{" "}
-          <ChevronRight size={15} />
-        </button>
-      </div>
-      {!p.quiet && (
-        <button className="homeBuddy" onClick={() => goto("buddy")}>
-          <Buddy tone={tone} mood="wink" />
-          <span>{assistantTip(p)}</span>
-          <span className="talkLink">
-            聊聊拍法 <ChevronRight size={15} />
-          </span>
-        </button>
-      )}
-      <h3 className="sectionHead">拍摄工具</h3>
-      <div className="utilities">
-        {(
-          [
-            ["web", Globe, "找参考图", "搜地点与风格"],
-            ["guide", Scan, "轮廓带拍", "跟着轮廓拍"],
-            ["learn", BookOpen, "摄影练习", "看机位与姿势"],
-            ["buddy", Sparkles, "拍摄伙伴", "聊聊拍摄难题"],
-          ] as const
-        ).map(([s, Icon, name, sub]) => (
-          <button key={s} onClick={() => goto(s)}>
-            <span>
-              <Icon size={22} />
-            </span>
-            <div>
-              <b>{name}</b>
-              <small>{sub}</small>
-            </div>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 function Studio() {
+  const { dark, moving, controls } = useDisplay();
+  const [place, selectPlace] = useState(cities[0]);
   const [now, set] = useState<Screen>("home");
   const [{ profile: p, tone }, replace] = useState(read);
   const [warning, warn] = useState("");
@@ -500,10 +388,22 @@ function Studio() {
             ? "摄影练习"
             : "";
   return (
-    <main data-tone={tone}>
+    <main data-tone={tone} className={now === "home" ? "sun-main" : undefined}>
       {warning && <p role="alert">{warning}</p>}
       {now === "home" ? (
-        <Home goto={goto} p={p} tone={tone} />
+        <SunsetHome
+          goto={goto}
+          dark={dark}
+          moving={moving}
+          place={place}
+          tip={
+            p.quiet
+              ? undefined
+              : p.ready || p.history.length
+                ? assistantTip(p)
+                : "试试侧逆光，让发丝透出暖光。"
+          }
+        />
       ) : title ? (
         <section className="inner">
           <div className="row between bar">
@@ -520,6 +420,7 @@ function Studio() {
           {now === "profile" ? (
             <Preferences
               key={rev}
+              appearance={controls}
               p={p}
               tone={tone}
               save={(x, c) => {
@@ -529,7 +430,7 @@ function Studio() {
               clear={clear}
             />
           ) : now === "weather" ? (
-            <Weather />
+            <Weather place={place} placeAt={selectPlace} />
           ) : now === "learn" ? (
             <PortraitKit goto={goto} />
           ) : (

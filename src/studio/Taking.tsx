@@ -272,7 +272,8 @@ export function Taking({ how, profile, tone, update, exit, reference }: Props) {
     window.scrollTo(0, 0);
   }, [scene, refImage, photo, status]);
   useEffect(() => {
-    if (how === "sample") void photoIn(sample, true);
+    if (how === "file" && navigator.userActivation?.isActive) file.current?.click();
+    else if (how === "sample") void photoIn(sample, true);
     else if (reference) void useTemplate(reference);
     else if (how === "creative" || how === "quick") void camera();
     else if (how === "guide")

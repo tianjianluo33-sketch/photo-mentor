@@ -1,0 +1,453 @@
+/* Shared paper and ink colors. Camera controls retain their own dark surface. */
+:root[data-appearance] {
+  color-scheme: light;
+  --paper: #fffdfc;
+  --panel: #fff;
+  --ink: #191716;
+  --sub: #625853;
+  --line: #28160f22;
+  --pri: #a63e0c;
+  --accent: #f56517;
+  --soft: #ffebdd;
+  --faint: #97512612;
+  --sun: #ff9147;
+  --apricot: #ffae79;
+  --rose: #f89998;
+  --haze: #f4b5a8;
+  --tick: #89817e;
+  color: var(--ink);
+  background: var(--paper);
+}
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --paper: #1a1615;
+  --panel: #241f1c;
+  --ink: #fffaf6;
+  --sub: #d5c8c2;
+  --line: #fff1eb30;
+  --pri: #ffad7d;
+  --accent: #ff893e;
+  --soft: #4a3024;
+  --faint: #fff4ed16;
+  --sun: #f78538;
+  --apricot: #ee8551;
+  --rose: #cc5a62;
+  --haze: #a2474c;
+  --tick: #a59c98;
+}
+body {
+  background: var(--paper);
+}
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline-color: var(--accent);
+}
+main.sun-main {
+  max-width: none;
+  padding: 0;
+}
+.sun-home {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse 67% 32% at 94% 4%,
+    color-mix(in srgb, var(--haze) 16%, transparent),
+    transparent
+  );
+}
+.sun-lights {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  overflow: hidden;
+}
+.sun-lights i {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transform: translate(92%, 8%);
+  opacity: 0.33;
+}
+.sun-lights i::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -50%);
+}
+.sun-lights i:first-child::after {
+  width: 172%;
+  height: 94%;
+  background: radial-gradient(
+    ellipse closest-side,
+    color-mix(in srgb, var(--haze) 74%, transparent),
+    color-mix(in srgb, var(--haze) 40%, transparent) 37%,
+    transparent
+  );
+}
+.sun-lights i:nth-child(2)::after {
+  width: 124%;
+  height: 48%;
+  background: radial-gradient(
+    ellipse closest-side,
+    var(--rose),
+    color-mix(in srgb, var(--rose) 44%, transparent) 48%,
+    transparent
+  );
+}
+.sun-lights i:last-child::after {
+  width: 96%;
+  height: 63%;
+  background: radial-gradient(
+    ellipse closest-side,
+    var(--sun),
+    color-mix(in srgb, var(--apricot) 76%, transparent) 33%,
+    color-mix(in srgb, var(--apricot) 24%, transparent) 64%,
+    transparent
+  );
+}
+.sun-content {
+  width: min(100%, 530px);
+  margin: auto;
+  min-height: 100svh;
+  padding: calc(12px + env(safe-area-inset-top)) clamp(15px, 4.8vw, 26px)
+    calc(20px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    system-ui, sans-serif;
+}
+.sun-content header,
+.sun-content header strong {
+  display: flex;
+  align-items: center;
+}
+.sun-content header {
+  justify-content: space-between;
+  padding-left: 4px;
+}
+.sun-content header strong {
+  font:
+    800 21px/1 Arial,
+    sans-serif;
+  letter-spacing: -0.45px;
+  gap: 7px;
+}
+.sun-content header button {
+  width: 44px;
+  margin-right: -6px;
+}
+.sun-content header strong svg,
+.sun-actions button:last-child svg,
+.sun-album svg:first-child,
+.sun-tools .sun-symbol,
+.sun-location svg:first-child,
+.sun-tip svg {
+  color: var(--accent);
+}
+.sun-intro {
+  margin: clamp(25px, 5.8svh, 54px) 3px 0;
+}
+.sun-intro h1 {
+  font-size: clamp(29px, 9vw, 40px);
+  letter-spacing: -0.04em;
+  line-height: 1.24;
+  font-weight: 680;
+}
+.sun-intro p {
+  margin-top: 6px;
+  font-size: clamp(14px, 4.35vw, 17px);
+  line-height: 1.55;
+  color: var(--sub);
+}
+.sun-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(8px, 2.5vw, 14px);
+  margin-top: clamp(19px, 3.7svh, 32px);
+}
+.sun-actions button {
+  font-size: clamp(16px, 4.8vw, 20px);
+  letter-spacing: 0;
+  font-weight: 600;
+  gap: clamp(6px, 2vw, 11px);
+  min-height: clamp(54px, 8.6svh, 74px);
+  border-radius: 16px;
+  background: var(--faint);
+}
+.sun-actions button:first-child {
+  background: var(--ink);
+  color: var(--paper);
+}
+.sun-symbol {
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.sun-symbol svg {
+  grid-area: 1 / 1;
+}
+.sun-actions .sun-symbol svg:last-child {
+  width: 11px;
+  height: 11px;
+}
+.sun-album {
+  align-self: flex-start;
+  font-size: clamp(15px, 4.35vw, 17px);
+  font-weight: 540;
+  margin: clamp(6px, 1.5svh, 15px) 3px;
+  gap: 8px;
+}
+.sun-tools {
+  border-top: 1px solid var(--line);
+  padding-top: clamp(15px, 2.55svh, 24px);
+}
+.sun-tools h2 {
+  font-size: clamp(18px, 5.35vw, 22px);
+  margin: 0 3px clamp(12px, 2svh, 19px);
+}
+.sun-tools > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(9px, 3vw, 23px);
+}
+.sun-tools button {
+  display: flex;
+  flex-direction: column;
+  font-weight: 530;
+  font-size: clamp(12px, 3.82vw, 15px);
+  line-height: 1.4;
+  white-space: nowrap;
+  gap: 7px;
+}
+.sun-tools .sun-symbol {
+  background: color-mix(in srgb, var(--soft) 92%, transparent);
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 88px;
+  border-radius: 28%;
+}
+.sun-tools svg:first-child {
+  width: 56%;
+  height: 56%;
+}
+.sun-tools .sun-symbol svg:nth-child(2) {
+  width: 33%;
+  height: 33%;
+}
+.sun-tools button:last-child svg:nth-child(2) {
+  position: absolute;
+  width: 21%;
+  height: 21%;
+  right: 15%;
+  top: 14%;
+  background: var(--soft);
+  border-radius: 50%;
+}
+.sun-weather {
+  margin-top: clamp(20px, 3.7svh, 36px);
+  background: color-mix(in srgb, var(--panel) 67%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding-inline: clamp(12px, 4vw, 20px);
+}
+.sun-forecast {
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding-block: clamp(13px, 2.2svh, 20px);
+}
+.sun-location {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: clamp(14px, 4.24vw, 18px);
+  white-space: nowrap;
+}
+.sun-location span {
+  font-size: clamp(13px, 3.75vw, 16px);
+}
+.sun-location span:first-of-type {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--sub);
+}
+.sun-scale {
+  display: block;
+  margin-top: clamp(14px, 2.9svh, 24px);
+}
+.sun-ticks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 22px;
+  position: relative;
+  margin-inline: 5px;
+}
+.sun-ticks i {
+  width: 1px;
+  height: 8px;
+  background: var(--tick);
+}
+.sun-ticks i:nth-child(10n + 3) {
+  height: 16px;
+  width: 1.5px;
+  background: var(--ink);
+}
+.sun-ticks i.lit {
+  background: var(--accent);
+}
+.sun-ticks em {
+  position: absolute;
+  width: 2px;
+  height: 24px;
+  transform: translateX(-50%);
+  background: var(--accent);
+}
+.sun-ticks em::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--panel);
+}
+.sun-hours {
+  display: flex;
+  justify-content: space-between;
+  margin: 7px 3% 0;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(12px, 3.55vw, 14px);
+}
+.sun-tip {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  justify-content: flex-start;
+  text-align: left;
+  font-size: clamp(13px, 3.8vw, 15px);
+  line-height: 1.55;
+  padding-block: 12px;
+  gap: 8px;
+}
+.sun-display {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-height: 680px) {
+  .sun-intro {
+    margin-top: 15px;
+  }
+  .sun-tools {
+    padding-top: 12px;
+  }
+  .sun-tools .sun-symbol {
+    max-width: 63px;
+  }
+  .sun-content {
+    padding-top: calc(7px + env(safe-area-inset-top));
+  }
+  .sun-actions,
+  .sun-weather {
+    margin-top: 15px;
+  }
+  .sun-scale {
+    margin-top: 11px;
+  }
+  .sun-forecast,
+  .sun-tip {
+    padding-block: 10px;
+  }
+}
+
+/* Keep the existing controls usable in both appearances. */
+main p:not(.note, [role="alert"]),
+.ideaCard dt,
+.ideaTabs small {
+  color: var(--sub);
+}
+main button.icon,
+.startPane,
+main .ideaCard,
+main .web:not(.suggested),
+.refDialog {
+  background: var(--panel);
+}
+@media (min-width: 691px) {
+  main .inner,
+  main .options {
+    background: var(--panel);
+  }
+}
+.stamp {
+  color: var(--accent);
+}
+main .primary,
+main a.primary,
+main .talk p:nth-child(odd),
+main .ideaTabs [aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+  box-shadow: none;
+}
+main .soft,
+main .message,
+main .tip,
+main .lessonHero img,
+main .looks button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+main .talk p:nth-child(even),
+main .field,
+main .chips button,
+main .tabs,
+main .ideaTabs button,
+main .startPicture {
+  background: var(--faint);
+  color: var(--ink);
+}
+main .tabs button,
+main .looks button,
+main .ideaCard dd,
+main .skySide {
+  color: var(--ink);
+}
+main .chips .on,
+main .chips button[aria-pressed="true"],
+main .tabs button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--pri);
+}
+main .looks button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+main .ideaTabs button[aria-pressed="true"] small {
+  color: inherit;
+}
+main .skySheet {
+  background: linear-gradient(155deg, var(--soft), var(--panel));
+}
+main .compass {
+  background: #fff7ef;
+  border-color: #e6cbbd;
+}
+main .compass > span {
+  color: #684938;
+}
+main .north {
+  color: #a63e0c;
+}

@@ -27,8 +27,13 @@ const layers = {
   cloud_cover_high: "高云",
   precipitation_probability: "降水概率",
 };
-export function Weather() {
-  const [place, placeAt] = useState(cities[0]);
+export function Weather({
+  place,
+  placeAt,
+}: {
+  place: Place;
+  placeAt: (p: Place) => void;
+}) {
   const [origin, update] = useState(() => Date.now());
   const [offset, seek] = useState(0);
   const [q, query] = useState("");

@@ -1,0 +1,15 @@
+{
+  "name": "FRAME · 取景",
+  "short_name": "FRAME",
+  "lang": "zh-CN",
+  "id": "./studio.html",
+  "start_url": "./studio.html",
+  "scope": "./studio.html",
+  "display": "standalone",
+  "theme_color": "#fffdfc",
+  "background_color": "#fffdfc",
+  "icons": [
+    { "src": "./studio-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "./studio-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}
