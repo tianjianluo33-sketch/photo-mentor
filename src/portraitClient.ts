@@ -1,10 +1,12 @@
 import { validEstimate } from "./studio/poses/plan";
 import { isPortraitPlan, type PortraitPlan } from "./portrait";
 import { looks, type Profile } from "./studio/vision";
+import { readSceneStream } from "./studio/sceneStream";
 import {
   isMatchList,
   isSceneAnalysis,
   type SceneContext,
+  type ScenePreview,
 } from "./studio/scene";
 
 const origin = import.meta.env.VITE_PORTRAIT_API_ORIGIN?.trim().replace(
@@ -64,6 +66,7 @@ async function request(
   data: unknown,
   signal: AbortSignal,
   operation = crypto.randomUUID(),
+  onPreview?: (preview: ScenePreview) => void,
 ) {
   if (!portraitEndpoint) throw new Error("此站点尚未连接 AI 服务。");
   session ||= crypto.randomUUID();
@@ -80,13 +83,19 @@ async function request(
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok)
+  const streaming =
+    onPreview &&
+    res.headers.get("content-type")?.includes("application/x-ndjson");
+  const result = streaming
+    ? await readSceneStream(res, onPreview)
+    : await res.json().catch(() => ({}));
+  const status = streaming ? result.status : res.status;
+  if (!res.ok || status >= 400)
     throw new PortraitRequestError(
       typeof result?.error === "string"
         ? result.error
         : "服务暂时不可用，请稍后重试。",
-      res.status,
+      status,
     );
   return result;
 }
@@ -169,12 +178,14 @@ export async function requestScene(
   signal: AbortSignal,
   operation?: ReturnType<typeof crypto.randomUUID>,
   detailed = false,
+  onPreview?: (preview: ScenePreview) => void,
 ) {
   const data = await request(
     "/scene",
-    { photo, context, detailed },
+    { photo, context, detailed, progressive: !!onPreview },
     signal,
     operation,
+    onPreview,
   );
   if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
     throw new Error("现场分析不完整，请重试。");

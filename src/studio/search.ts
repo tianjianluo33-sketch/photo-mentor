@@ -1,5 +1,16 @@
 import type { Subject } from "./vision";
-import { maxCandidates, type SceneAnalysis } from "./scene.ts";
+import {
+  maxCandidates,
+  type SceneAnalysis,
+  type ScenePreview,
+} from "./scene.ts";
+type SearchScene = SceneAnalysis | ScenePreview;
+function galleryTerms(scene: SearchScene) {
+  return (
+    scene.discovery?.terms ??
+    ("ideas" in scene ? scene.ideas.map((i) => i.query) : [])
+  );
+}
 export type Result = {
   src: string;
   thumbnail?: string;
@@ -280,9 +291,9 @@ async function commons(
 
 // Check exact Commons categories independently of the keyword index. A category
 // can include files whose title is just a camera filename or a local-language name.
-export function categoryNames(scene: SceneAnalysis) {
-  const { discovery, subject, ideas } = scene;
-  const terms = discovery?.terms ?? ideas.map((i) => i.query);
+export function categoryNames(scene: SearchScene) {
+  const { discovery, subject } = scene;
+  const terms = galleryTerms(scene);
   const words = new Set(
     keywords([...terms, ...(discovery?.categories ?? [])].join(" ")),
   );
@@ -336,11 +347,7 @@ export function categoryNames(scene: SceneAnalysis) {
   ];
 }
 
-async function albums(
-  scene: SceneAnalysis,
-  signal: AbortSignal,
-  words: string,
-) {
+async function albums(scene: SearchScene, signal: AbortSignal, words: string) {
   const names = categoryNames(scene);
   const url = new URL("https://commons.wikimedia.org/w/api.php");
   url.search = new URLSearchParams({
@@ -386,9 +393,8 @@ export function mixCandidates(groups: Result[][]) {
   return pool;
 }
 
-export function sceneQueries(scene: SceneAnalysis) {
-  const [first, second] =
-    scene.discovery?.terms ?? scene.ideas.map((i) => i.query);
+export function sceneQueries(scene: SearchScene) {
+  const [first, second] = galleryTerms(scene);
   const landmark = scene.subject === "风景" ? scene.discovery?.landmark : "";
   if (landmark) {
     const words = keywords([first, second].join(" "));
@@ -416,7 +422,7 @@ export function sceneQueries(scene: SceneAnalysis) {
 }
 
 export async function sceneCandidates(
-  scene: SceneAnalysis,
+  scene: SearchScene,
   signal: AbortSignal,
   onBatch?: (items: Result[]) => void,
 ) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search, ExternalLink, Globe, Scan, X } from "lucide-react";
 import type { Subject, Guide } from "./vision";
 import { searchPhotos, type Result } from "./search";
-import { similarPhotos, type RankedPhoto } from "./similar";
+import { similarPhotos, type RankedPhoto, type Gallery } from "./similar";
 import type { SceneAnalysis } from "./scene";
 import { stillJPEG } from "./CameraView";
 import { usePose, PoseChoice, followLabel } from "./poses/PoseChoice";
@@ -124,6 +124,7 @@ function Preview({
 }
 
 export function WebPhotos({
+  gallery,
   subject,
   useRefImage,
   needsScene = false,
@@ -145,6 +146,7 @@ export function WebPhotos({
   ticket?: string;
   claude?: boolean;
   selected?: number;
+  gallery?: Gallery;
 }) {
   const [q, query] = useState(autoQuery);
   const [active, run] = useState<{ term: string; origin: string } | null>(null);
@@ -188,6 +190,7 @@ export function WebPhotos({
       (items) => {
         if (!signal.aborted) showCandidates(items);
       },
+      repeat === 0 ? gallery : undefined,
     )
       .then((items) => {
         if (signal.aborted) return;
@@ -207,7 +210,7 @@ export function WebPhotos({
         allowRetry(repeat < 1 && e?.status !== 410 && e?.status !== 429);
       });
     return () => controller.abort();
-  }, [scene, ticket, original, repeat]);
+  }, [scene, ticket, original, repeat, gallery]);
   const cache = useRef(new Map<string, Result[]>());
   function search(term: string) {
     query(term);

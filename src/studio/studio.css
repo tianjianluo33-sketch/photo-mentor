@@ -1524,9 +1524,19 @@ body:has(.cameraScreen) {
   vertical-align: middle;
 }
 .pending {
-  padding: 30px 16px;
+  padding: 10px 0;
   text-align: center;
   align-items: center;
+}
+.earlyCues {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+}
+.earlyCues strong {
+  font-size: 16px;
+  line-height: 1.5;
+  padding: 10px;
 }
 .sceneProgress {
   width: 100%;

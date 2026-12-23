@@ -7,6 +7,7 @@ import {
   type Appearance,
   type Match,
   type SceneAnalysis,
+  type ScenePreview,
 } from "./scene";
 import { loadPhoto } from "./vision";
 import { sceneCandidates, type Result } from "./search";
@@ -112,6 +113,31 @@ async function loadCandidates(
   return photos;
 }
 
+function searchKey(scene: SceneAnalysis | ScenePreview) {
+  return JSON.stringify([scene.subject, scene.discovery]);
+}
+
+export function prepareGallery(
+  scene: SceneAnalysis | ScenePreview,
+  signal: AbortSignal,
+) {
+  const early = new Map<string, ReturnType<typeof thumbnail>>();
+  const pending = sceneCandidates(scene, signal, (items) => {
+    for (const item of items.slice(0, 2)) {
+      if (!early.has(item.src) && early.size < 6)
+        early.set(
+          item.src,
+          thumbnail(item, signal).catch(() => undefined),
+        );
+    }
+  });
+  // A cancelled analysis may never consume this lookup.
+  void pending.catch(() => {});
+  return { key: searchKey(scene), pending, early, signal };
+}
+
+export type Gallery = ReturnType<typeof prepareGallery>;
+
 export async function similarPhotos(
   scene: SceneAnalysis,
   ticket: string,
@@ -119,20 +145,14 @@ export async function similarPhotos(
   signal: AbortSignal,
   progress: (stage: "load" | "match", detail: string) => void,
   preview: (items: Result[]) => void,
+  gallery?: Gallery,
 ): Promise<RankedPhoto[]> {
-  const early = new Map<string, ReturnType<typeof thumbnail>>();
-  // Source lookups, the local appearance sample and the first thumbnails
-  // overlap. Aborted prefetches may outlive an unused source, so settle them.
+  const { early, pending } =
+    gallery && !gallery.signal.aborted && gallery.key === searchKey(scene)
+      ? gallery
+      : prepareGallery(scene, signal);
   const [pool, stats] = await Promise.all([
-    sceneCandidates(scene, signal, (items) => {
-      for (const item of items.slice(0, 2)) {
-        if (!early.has(item.src) && early.size < 6)
-          early.set(
-            item.src,
-            thumbnail(item, signal).catch(() => undefined),
-          );
-      }
-    }),
+    pending,
     loadPhoto(original).then(sample),
   ]);
   signal.throwIfAborted();

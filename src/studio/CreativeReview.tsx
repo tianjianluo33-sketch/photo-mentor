@@ -25,6 +25,7 @@ import {
 } from "../portraitClient";
 import { stillJPEG } from "./CameraView";
 import { WebPhotos, PhotoSources, type Reference } from "./References";
+import { prepareGallery, type Gallery } from "./similar";
 import {
   type Idea,
   sceneContext,
@@ -145,6 +146,14 @@ export function CreativeReview({
   const [selected, select] = useState(0);
   const [claude, enableClaude] = useState(false);
   const [stage, changeStage] = useState<Stage>("prepare");
+  const [cues, previewCues] = useState<string[]>([]);
+  const warm = useRef<{ controller: AbortController; gallery: Gallery } | null>(
+    null,
+  );
+  function stopGallery() {
+    warm.current?.controller.abort();
+    warm.current = null;
+  }
   const [busy, setBusy] = useState<"analysis" | number | null>(null);
   const [error, alert] = useState("");
   const [generated, save] = useState<Record<number, string>>({});
@@ -195,13 +204,18 @@ export function CreativeReview({
     [ticket.current, selected, !!src].join("-"),
   );
   function cancel() {
-    if (busy === "analysis") revoke();
+    if (busy === "analysis") {
+      operation.current = undefined;
+      revoke();
+      stopGallery();
+    }
     req.current?.abort();
     req.current = null;
     setBusy(null);
   }
   async function endAnalysis() {
     if (clearing || !ticket.current) return;
+    stopGallery();
     revoke();
     cancel();
     setClearing(true);
@@ -227,6 +241,8 @@ export function CreativeReview({
     const task = new AbortController();
     setCleanup("");
     req.current = task;
+    stopGallery();
+    previewCues([]);
     changeStage("prepare");
     setBusy("analysis");
     alert("");
@@ -249,8 +265,20 @@ export function CreativeReview({
         task.signal,
         operation.current,
         detailed,
+        (preview) => {
+          if (task.signal.aborted) return;
+          stopGallery();
+          const controller = new AbortController();
+          warm.current = {
+            controller,
+            gallery: prepareGallery(preview, controller.signal),
+          };
+          previewCues(preview.cameras);
+          select(0);
+          changeStage("search");
+        },
       );
-      operation.current = undefined;
+      if (req.current === task) operation.current = undefined;
       if (task.signal.aborted) {
         void forgetScene(result.ticket);
         return;
@@ -259,15 +287,17 @@ export function CreativeReview({
       ticket.current = result.ticket;
       enableClaude(result.claudeAvailable);
       save({});
-      select(0);
+      if (!warm.current) select(0);
       setAnalysis(result.analysis);
       setEditor(false);
       enlarge(false);
     } catch (e) {
       // A transport failure may have occurred after acceptance. Retrying
       // that same intent must reuse its identifier.
-      if (!(e instanceof TypeError)) operation.current = undefined;
+      if (req.current === task && !(e instanceof TypeError))
+        operation.current = undefined;
       if (!task.signal.aborted) {
+        stopGallery();
         revoke();
         setBlocked(
           e instanceof Error && e.message.includes("今日 AI 体验额度已用完"),
@@ -285,6 +315,8 @@ export function CreativeReview({
     if (shot.automatic && auto && shot.source !== "album" && !shot.demo)
       void analyze();
     const dispose = () => {
+      operation.current = undefined;
+      stopGallery();
       req.current?.abort();
       req.current = null;
       if (ticket.current) void forgetScene(ticket.current);
@@ -392,6 +424,22 @@ export function CreativeReview({
     </button>
   );
 
+  const tabs = (
+    <div className="ideaTabs" role="group" aria-label="三种拍法">
+      {[0, 1, 2].map((i) => (
+        <button
+          key={i}
+          aria-pressed={i === selected}
+          onClick={() => {
+            select(i);
+            alert("");
+          }}
+        >
+          0{i + 1}
+        </button>
+      ))}
+    </div>
+  );
   if (!analysis || !idea || busy === "analysis")
     return (
       <div className={"studioGrid reviewStart" + (large ? " enlarged" : "")}>
@@ -402,7 +450,16 @@ export function CreativeReview({
         <section className="stack options">
           {busy === "analysis" ? (
             <div className="pending stack">
-              <SceneProgress stage={stage} />
+              <SceneProgress
+                stage={stage}
+                detail={cues.length ? "整理拍摄细节与实拍参考" : undefined}
+              />
+              {!!cues.length && (
+                <div className="earlyCues" role="group" aria-label="机位预览">
+                  {tabs}
+                  <strong aria-live="polite">{cues[selected]}</strong>
+                </div>
+              )}
               <button className="link" onClick={cancel}>
                 取消分析
               </button>
@@ -506,20 +563,7 @@ export function CreativeReview({
         )}
       </aside>
       <section className="ideaBoard stack">
-        <div className="ideaTabs" aria-label="三种拍法">
-          {analysis.ideas.map((_, i) => (
-            <button
-              key={i}
-              aria-pressed={i === selected}
-              onClick={() => {
-                select(i);
-                alert("");
-              }}
-            >
-              0{i + 1}
-            </button>
-          ))}
-        </div>
+        {tabs}
         {!shot.demo && !src && subject === "人像" && (
           <PoseChoice key={selected} pose={pose} />
         )}
@@ -596,6 +640,7 @@ export function CreativeReview({
           needsScene={shot.demo}
           key={ticket.current}
           ticket={ticket.current}
+          gallery={warm.current?.gallery}
           claude={claude}
           original={shot.src}
           scene={demo ? undefined : analysis}

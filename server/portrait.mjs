@@ -166,13 +166,14 @@ export function createPortraitServer({
       if (aborted.signal.aborted || linked?.lifetime.signal.aborted)
         throw fail(410, "拍摄会话已结束。");
     }
+    let finalStatus;
     res.once("close", () => {
       if (kind !== "other")
         log({
           event: "request",
           revision,
           kind,
-          status: res.writableEnded ? res.statusCode : 499,
+          status: res.writableEnded ? (finalStatus ?? res.statusCode) : 499,
           ms: Math.max(0, now() - started),
         });
     });
@@ -182,7 +183,11 @@ export function createPortraitServer({
         status = 410;
         data = { error: "拍摄会话已结束。" };
       }
-      if (!res.destroyed)
+      if (res.destroyed) return;
+      finalStatus = status;
+      if (res.headersSent) {
+        res.end(JSON.stringify({ status, ...data }) + "\n");
+      } else
         res
           .writeHead(status, {
             "Content-Type": "application/json; charset=utf-8",
@@ -348,6 +353,22 @@ export function createPortraitServer({
           visionModel: models.vision,
           photo: data.photo,
           detailed: data.detailed === true,
+          // JSON remains the default for old clients and for errors before
+          // the preview. Only a completed analysis gets a ticket.
+          onPreview:
+            data.progressive === true
+              ? (preview) => {
+                  if (res.destroyed || aborted.signal.aborted) return;
+                  if (!res.headersSent)
+                    res.writeHead(200, {
+                      "Content-Type": "application/x-ndjson; charset=utf-8",
+                      "Cache-Control": "no-store, no-transform",
+                      "X-Content-Type-Options": "nosniff",
+                      "X-Accel-Buffering": "no",
+                    });
+                  res.write(JSON.stringify({ preview }) + "\n");
+                }
+              : undefined,
           context: { source, focus, orientation, group, tastes },
           signal: AbortSignal.any([
             aborted.signal,

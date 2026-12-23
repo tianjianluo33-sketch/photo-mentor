@@ -23,6 +23,7 @@ import {
   type SceneAnalysis,
 } from "../src/studio/scene.ts";
 import { defaults } from "../src/studio/vision.ts";
+import { readSceneStream } from "../src/studio/sceneStream.ts";
 import {
   searchPhotos,
   sceneQueries,
@@ -300,15 +301,136 @@ test("a fast gallery can start thumbnail work before the other sources settle", 
   assert.equal((await pending).length, 1);
 });
 
+const earlyPreview = {
+  subject: sample.subject,
+  cameras: sample.ideas.map((i) => i.camera),
+  discovery: {
+    landmark: "",
+    terms: ["keyboard desk", "coffee mug"],
+    categories: ["Coffee cups", "Keyboards"],
+  },
+};
+
+test(
+  "a single progressive request gives three complete cues before the final ticket",
+  { timeout: 5000 },
+  async (t) => {
+    const post = globalThis.fetch;
+    const server = createPortraitServer({
+      env: { OPENAI_API_KEY: "fixture", PORTRAIT_DAILY_CALLS: "1" },
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    const target =
+      "http://127.0.0.1:" + server.address().port + "/api/portrait/scene";
+    const stream = new TransformStream();
+    const writer = stream.writable.getWriter();
+    const writeEvent = async (event: unknown) => {
+      const bytes = Buffer.from("data: " + JSON.stringify(event) + "\r\n\r\n");
+      for (let i = 0; i < bytes.length; i += 19)
+        await writer.write(bytes.subarray(i, i + 19));
+    };
+    t.mock.method(globalThis, "fetch", async (_url, init) => {
+      assert.equal(JSON.parse(init.body).stream, true);
+      return new Response(stream.readable, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+    const pending = post(target, {
+      method: "POST",
+      headers: requestHeaders(),
+      body: JSON.stringify({ context, photo, progressive: true }),
+    });
+    const model = {
+      usable: true,
+      ...earlyPreview,
+      observation: sample.observation,
+      light: sample.light,
+      ideas: sample.ideas.map(({ title, why, camera, ...rest }) => rest),
+    };
+    const text = JSON.stringify(model);
+    for (const delta of [text.slice(0, 36), text.slice(36)]) {
+      await writeEvent({ type: "response.output_text.delta", delta });
+    }
+    const response = await pending;
+    assert.match(response.headers.get("content-type")!, /ndjson/);
+    let received!: () => void;
+    const previewed = new Promise<void>((resolve) => {
+      received = resolve;
+    });
+    const result = readSceneStream(response, (preview) => {
+      assert.deepEqual(preview, earlyPreview);
+      received();
+    });
+    await previewed;
+    await writeEvent({
+      type: "response.completed",
+      response: { output: [{ content: [{ type: "output_text", text }] }] },
+    });
+    const completed = await result;
+    assert.equal(completed.status, 200);
+    assert.ok(isSceneAnalysis(completed.analysis));
+    assert.equal(typeof completed.ticket, "string");
+    assert.deepEqual(
+      completed.analysis.ideas.map((i) => i.camera),
+      earlyPreview.cameras,
+    );
+    assert.equal(
+      (
+        await post(target, {
+          method: "POST",
+          headers: requestHeaders(),
+          body: JSON.stringify({ context, photo }),
+        })
+      ).status,
+      429,
+    );
+  },
+);
+
+test("a broken stream or invalid keywords cannot promote a preview to a completed result", async () => {
+  const malformed = {
+    ...earlyPreview,
+    discovery: {
+      ...earlyPreview.discovery,
+      terms: ["https://example.com", "cup"],
+    },
+  };
+  const events = [{ preview: malformed }, { preview: earlyPreview }]
+    .map((e) => JSON.stringify(e) + "\n")
+    .join("");
+  const seen: unknown[] = [];
+  await assert.rejects(
+    readSceneStream(new Response(events), (preview) => seen.push(preview)),
+    TypeError,
+  );
+  assert.deepEqual(seen, [earlyPreview]);
+  const failure = { status: 503, error: "服务中断" };
+  const failed = await readSceneStream(
+    new Response(events + JSON.stringify(failure) + "\n"),
+    () => {},
+  );
+  assert.deepEqual(failed, failure);
+});
+
 test("default analysis requests short cues, with deeper reasoning reserved for details or a retry", async (t) => {
   const efforts: string[] = [];
-  const compact = sample.ideas.map(({ title, why, ...cue }) => cue);
+  const compact = sample.ideas.map(({ title, why, camera, ...cue }) => cue);
   t.mock.method(globalThis, "fetch", async (_url, init) => {
     const body = JSON.parse(init.body);
     const fields = body.text.format.schema.properties.ideas.items.properties;
-    assert.ok(!("title" in fields || "why" in fields));
+    assert.ok(!("title" in fields || "why" in fields || "camera" in fields));
     efforts.push(body.reasoning.effort);
-    const text = JSON.stringify({ usable: true, ...sample, ideas: compact });
+    const text = JSON.stringify({
+      usable: true,
+      ...sample,
+      ...earlyPreview,
+      ideas: compact,
+    });
     return Response.json({
       output: [{ content: [{ type: "output_text", text }] }],
     });

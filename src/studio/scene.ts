@@ -83,6 +83,25 @@ export type Discovery = {
   categories: string[];
   landmark?: string;
 };
+export type ScenePreview = {
+  subject: Subject;
+  cameras: string[];
+  discovery: Discovery;
+};
+export function isScenePreview(value: unknown): value is ScenePreview {
+  const p = value as ScenePreview;
+  return Boolean(
+    p &&
+    subjects.includes(p.subject) &&
+    isDiscovery(p.discovery) &&
+    Array.isArray(p.cameras) &&
+    p.cameras.length === 3 &&
+    p.cameras.every(
+      (cue) => short(cue) && cue.length <= 28 && !/[\r\n<>]|https?:/i.test(cue),
+    ) &&
+    new Set(p.cameras.map((cue) => cue.trim())).size === 3,
+  );
+}
 export const galleryPattern = "^[a-zA-Z]+( [a-zA-Z]+){0,6}$";
 const galleryWords = new RegExp(galleryPattern);
 export function isDiscovery(value: unknown): value is Discovery {
