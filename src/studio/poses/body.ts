@@ -1,3 +1,5 @@
+import type { Motion } from "./plan.ts";
+
 // L/R here are the subject's anatomical sides. Image coordinates are never
 // mirrored or rotated by the orbit controls of the separate 3D viewer.
 export type V = [number, number, number];
@@ -21,6 +23,8 @@ export type Joint =
 export type Body = Partial<Record<Joint, V>>;
 export type Target = {
   body: Body;
+  // Only plans have explicit gestures. Photographs use their own landmarks.
+  motion?: Motion;
   label?: "方案动作" | "参考图动作" | "手选姿势" | "AI 推测" | "自拍示意";
   framing?: { x: number; y: number; size: number };
   facing?: V;
@@ -40,6 +44,17 @@ export const sub = (a: V, b: V) => add(a, scale(b, -1));
 export const mid = (a: V, b: V) => scale(add(a, b), 0.5);
 export const length = (a: V) => Math.hypot(...a);
 export const unit = (v: V): V => scale(v, 1 / (length(v) || 1));
+// A high camera can make a level face appear to point down. Only call out
+// a tilt when the camera view and the subject's torso agree on its direction.
+export function headTilt(body: Body, facing: V) {
+  if (!body.neck || !body.hip)
+    return Math.abs(facing[1]) > 0.65 ? facing[1] : 0;
+  const up = unit(sub(body.neck, body.hip));
+  const tilt = up[0] * facing[0] + up[1] * facing[1] + up[2] * facing[2];
+  return Math.sign(tilt) === Math.sign(facing[1])
+    ? Math.sign(tilt) * Math.min(Math.abs(tilt), Math.abs(facing[1]))
+    : 0;
+}
 export const degrees = Math.PI / 180;
 export function direction(yaw: number, tilt = 0): V {
   const y = yaw * degrees,
@@ -276,9 +291,9 @@ function readPerson(
       ? "头部方向不清楚，可以切换叠图确认。"
       : facing[2] < -0.35
         ? "脸转向镜头另一侧，参考原图确认方向。"
-        : facing[1] < -0.34
+        : headTilt(body, facing) < -0.34
           ? "下巴微收，低头看向下方。"
-          : facing[1] > 0.32
+          : headTilt(body, facing) > 0.32
             ? "下巴微抬，脸稍微朝上。"
             : Math.abs(facing[0]) < 0.32
               ? "脸朝镜头，表情参考原图。"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -6,6 +6,8 @@ import {
   Images,
   BookOpen,
   SwitchCamera,
+  Volume2,
+  Square,
   X,
 } from "lucide-react";
 import { canvas, dimensions, type Guide, type Source } from "./vision";
@@ -15,6 +17,9 @@ import { CameraPose, PoseControls } from "./poses/CameraPose";
 import { homePosition } from "./poses/layout";
 import { manualTarget, presets } from "./poses/plan";
 import { PoseDemo } from "./poses/PoseDemo";
+import { directions } from "./poses/directions";
+import { narrate, type Narrator, type SpeechState } from "./poses/narrator";
+import voiceTrack from "./poses/coach-zh.mp3?url";
 
 export type Lens = "environment" | "user";
 export type CameraMode = "creative" | "quick" | "follow";
@@ -82,6 +87,33 @@ export function CameraView({
   const overlay = chosen ?? (target ? "火柴人" : ref ? "叠图" : "关闭");
   const showing = !!target && overlay === "火柴人";
   const step = manualStep ?? (target ? 1 : 0);
+  const narrator = useRef<Narrator | undefined>(undefined);
+  const [speech, speak] = useState<SpeechState>();
+  const stopVoice = () => narrator.current?.stop();
+  function toggleVoice() {
+    if (speech) return stopVoice();
+    if (!target || !ready || !showing) return;
+    showInstructions(true);
+    go(1);
+    narrator.current = narrate(
+      directions(target, adjust.mirror, guide?.plan.pose),
+      voiceTrack,
+      (state) => {
+        if (!state) narrator.current = undefined;
+        speak(state);
+      },
+    );
+  }
+  useLayoutEffect(() => {
+    if (!instructions || step !== 1 || !ready) stopVoice();
+  }, [instructions, step, ready]);
+  useLayoutEffect(() => {
+    window.addEventListener("pagehide", stopVoice);
+    return () => {
+      window.removeEventListener("pagehide", stopVoice);
+      stopVoice();
+    };
+  }, [target, adjust.mirror, showing, lens]);
   const actualLens = useRef<Lens>(lens);
   useEffect(() => {
     const v = video.current!;
@@ -90,6 +122,7 @@ export function CameraView({
     setReady(false);
     note("");
     function release() {
+      stopVoice();
       disposed = true;
       stream?.getTracks().forEach((t) => t.stop());
       v.srcObject = null;
@@ -234,7 +267,23 @@ export function CameraView({
             ))}
           </div>
         )}
-        {showing && <PoseControls value={adjust} change={change} />}
+        {showing && (
+          <PoseControls value={adjust} change={change}>
+            <button
+              className="poseVoice"
+              onClick={toggleVoice}
+              disabled={!ready || busy}
+              aria-pressed={!!speech}
+            >
+              {speech ? (
+                <Square size={13} fill="currentColor" />
+              ) : (
+                <Volume2 size={16} />
+              )}
+              {speech ? "停止语音" : "语音带拍"}
+            </button>
+          </PoseControls>
+        )}
         {guide && !instructions ? null : guide && lines ? (
           <div
             className={"guideText" + (showing && step === 1 ? " hasActor" : "")}
@@ -243,7 +292,16 @@ export function CameraView({
               <ChevronLeft />
             </button>
             {target && showing && step === 1 ? (
-              <PoseDemo target={target} compact mirrored={adjust.mirror} />
+              <PoseDemo
+                target={target}
+                compact
+                mirrored={adjust.mirror}
+                voice={
+                  speech && narrator.current
+                    ? { speech, player: narrator.current }
+                    : undefined
+                }
+              />
             ) : (
               <div aria-live="polite">
                 <b>
@@ -283,6 +341,7 @@ export function CameraView({
             aria-label={mode === "creative" ? "拍下现场" : "按快门"}
             disabled={!ready || busy}
             onClick={() => {
+              stopVoice();
               try {
                 // The only read of video pixels happens inside this shutter event.
                 onShutter(stillJPEG(video.current!), actualLens.current);

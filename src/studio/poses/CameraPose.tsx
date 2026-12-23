@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 import { FlipHorizontal2, RotateCcw } from "lucide-react";
@@ -16,7 +17,11 @@ type Controls = {
   value: Adjustment;
   change: Dispatch<SetStateAction<Adjustment>>;
 };
-export function PoseControls({ value, change }: Controls) {
+export function PoseControls({
+  value,
+  change,
+  children,
+}: Controls & { children?: ReactNode }) {
   return (
     <div className="poseControls" aria-label="调整取景模特">
       <button
@@ -44,6 +49,7 @@ export function PoseControls({ value, change }: Controls) {
         <RotateCcw size={14} />
         复位
       </button>
+      {children}
     </div>
   );
 }
