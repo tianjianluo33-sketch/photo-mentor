@@ -154,10 +154,15 @@ export function CameraView({
     const v = video.current!;
     let stream: MediaStream | undefined;
     let disposed = false;
+    const timer = window.setTimeout(
+      () => fail("等待相机授权超时。请检查相机权限，重新打开或从相册选图。"),
+      15000,
+    );
     setReady(false);
     note("");
     function release() {
       disposed = true;
+      window.clearTimeout(timer);
       stream?.getTracks().forEach((t) => t.stop());
       v.srcObject = null;
     }
@@ -212,6 +217,7 @@ export function CameraView({
         v.srcObject = stream;
         await v.play();
         if (!disposed) {
+          window.clearTimeout(timer);
           if (v.videoHeight) resize(v.videoWidth / v.videoHeight);
           setReady(true);
         }

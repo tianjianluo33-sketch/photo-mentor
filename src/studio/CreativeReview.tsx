@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Draft } from "./review";
+import { Privacy } from "./Privacy";
 import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
 import type { Target } from "./poses/body";
 import { ClaudeIdeas } from "./Claude";
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   portraitEndpoint,
+  forgetScene,
   requestReference,
   requestScene,
 } from "../portraitClient";
@@ -43,6 +46,8 @@ export type Shot = {
   src: string;
   source: ShotSource;
   demo?: boolean;
+  automatic?: boolean;
+  fromEdit?: Draft;
 };
 export type Selection = {
   target?: Target;
@@ -58,6 +63,7 @@ type Props = {
   auto: boolean;
   setAuto: (v: boolean) => void;
   retake: () => void;
+  edit?: () => void;
   replace: () => void;
   follow: (s: Selection) => void;
   importRef: (s: Selection) => void;
@@ -130,6 +136,7 @@ export function CreativeReview({
   auto,
   setAuto,
   retake,
+  edit,
   replace,
   follow,
   importRef,
@@ -145,11 +152,29 @@ export function CreativeReview({
   const [generated, save] = useState<Record<number, string>>({});
   const [editor, setEditor] = useState(false);
   const [manual, showManual] = useState(false);
-  const [again, allow] = useState(auto);
+  // Checking is only a proposal. Unchecking revokes the live grant immediately.
+  const [proposed, propose] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [cleanup, setCleanup] = useState("");
+  const [clearing, setClearing] = useState(false);
+  const operation = useRef<ReturnType<typeof crypto.randomUUID> | undefined>(
+    undefined,
+  );
+  const again = auto || proposed;
+  function revoke() {
+    setAuto(false);
+    propose(false);
+  }
+  function approve() {
+    if (req.current || clearing) return;
+    setAuto(again && shot.source !== "album" && !shot.demo);
+    propose(false);
+    void analyze();
+  }
   const [large, enlarge] = useState(false);
   const ticket = useRef("");
   const req = useRef<AbortController | null>(null);
-  const automatic = useRef(auto && shot.source !== "album" && !shot.demo);
+
   const idea = analysis?.ideas[selected];
   const model = useMemo(
     () =>
@@ -168,13 +193,37 @@ export function CreativeReview({
       : generated[selected];
   const pose = usePose(src, model, [ticket.current, selected, !!src].join("-"));
   function cancel() {
+    if (busy === "analysis") revoke();
     req.current?.abort();
     req.current = null;
     setBusy(null);
   }
+  async function endAnalysis() {
+    if (clearing || !ticket.current) return;
+    revoke();
+    cancel();
+    setClearing(true);
+    const current = ticket.current;
+    save({});
+    setAnalysis(shot.demo ? lesson : null);
+    enableClaude(false);
+    setEditor(false);
+    alert("");
+    setCleanup("正在清除项目服务中的暂存…");
+    const cleared = await forgetScene(current);
+    if (ticket.current !== current) return;
+    if (cleared) ticket.current = "";
+    setCleanup(
+      cleared
+        ? "本次项目暂存已清除。现场照仍在本机。"
+        : "未能确认清除，项目暂存约 10 分钟后过期。",
+    );
+    setClearing(false);
+  }
   async function analyze() {
-    if (req.current || !portraitEndpoint) return;
+    if (req.current || !portraitEndpoint || blocked) return;
     const task = new AbortController();
+    setCleanup("");
     req.current = task;
     setBusy("analysis");
     alert("");
@@ -183,6 +232,7 @@ export function CreativeReview({
       const img = await loadPhoto(shot.src);
       if (task.signal.aborted) return;
       const photo = stillJPEG(img, 1280, 0.82);
+      operation.current ??= crypto.randomUUID();
       const result = await requestScene(
         photo,
         sceneContext(
@@ -193,8 +243,14 @@ export function CreativeReview({
           img.naturalHeight,
         ),
         task.signal,
+        operation.current,
       );
-      if (task.signal.aborted) return;
+      operation.current = undefined;
+      if (task.signal.aborted) {
+        void forgetScene(result.ticket);
+        return;
+      }
+      if (ticket.current) void forgetScene(ticket.current);
       ticket.current = result.ticket;
       enableClaude(result.claudeAvailable);
       save({});
@@ -203,7 +259,16 @@ export function CreativeReview({
       setEditor(false);
       enlarge(false);
     } catch (e) {
-      if (!task.signal.aborted) alert(message(e));
+      // A transport failure may have occurred after acceptance. Retrying
+      // that same intent must reuse its identifier.
+      if (!(e instanceof TypeError)) operation.current = undefined;
+      if (!task.signal.aborted) {
+        revoke();
+        setBlocked(
+          e instanceof Error && e.message.includes("今日 AI 体验额度已用完"),
+        );
+        alert(message(e));
+      }
     } finally {
       if (req.current === task) {
         req.current = null;
@@ -212,10 +277,26 @@ export function CreativeReview({
     }
   }
   useEffect(() => {
-    if (automatic.current) void analyze();
-    return () => {
+    if (shot.automatic && auto && shot.source !== "album" && !shot.demo)
+      void analyze();
+    const dispose = () => {
       req.current?.abort();
       req.current = null;
+      if (ticket.current) void forgetScene(ticket.current);
+      ticket.current = "";
+    };
+    const leave = () => {
+      dispose();
+      revoke();
+      setAnalysis(shot.demo ? lesson : null);
+      setBusy(null);
+      setClearing(false);
+      save({});
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      dispose();
     };
   }, []);
   async function generate() {
@@ -240,29 +321,44 @@ export function CreativeReview({
   }
 
   const actions = (
-    <div className="row between reviewTools">
-      <button className="link" onClick={retake}>
-        <Camera size={16} />
-        重拍
-      </button>
-      <button className="link" onClick={replace}>
-        <Images size={16} />
-        换张照片
-      </button>
-      <a
-        className="link"
-        href={shot.src}
-        download={shot.demo ? "FRAME-sample.webp" : "FRAME-scene.jpg"}
-      >
-        <Download size={16} />
-        保存现场照
-      </a>
-    </div>
+    <>
+      <div className="row between reviewTools">
+        <button className="link" onClick={retake}>
+          <Camera size={16} />
+          重拍
+        </button>
+        <button className="link" onClick={replace}>
+          <Images size={16} />
+          换张照片
+        </button>
+        <a
+          className="link"
+          href={shot.src}
+          download={shot.demo ? "FRAME-sample.webp" : "FRAME-scene.jpg"}
+        >
+          <Download size={16} />
+          保存现场照
+        </a>
+      </div>
+      {cleanup && <small role="status">{cleanup}</small>}
+      {!analysis && ticket.current && !clearing && (
+        <button className="link endAnalysis" onClick={() => void endAnalysis()}>
+          结束分析并清除项目暂存
+        </button>
+      )}
+    </>
   );
   const focusPicker = (
     <div className="row chips" aria-label="拍摄重点">
       {subjectsWithAuto.map((s) => (
-        <button key={s} aria-pressed={s === focus} onClick={() => choose(s)}>
+        <button
+          key={s}
+          aria-pressed={s === focus}
+          onClick={() => {
+            if (s !== focus) operation.current = undefined;
+            choose(s);
+          }}
+        >
           {s}
         </button>
       ))}
@@ -283,15 +379,16 @@ export function CreativeReview({
       <small>
         请先征得被拍者同意。OpenAI
         会分析压缩照与偏好，并对照图库缩略图筛选相似实拍。
-        图库只收到搜索词。照片在项目服务内存中保留约 10
+        图库检索使用关键词和分类。照片在项目服务内存中保留约 10
         分钟。分析、比对与生图均使用模型额度。
       </small>
-      {shot.source !== "album" && (
+      <Privacy />
+      {shot.source !== "album" && !shot.demo && (
         <label className="autoChoice">
           <input
             type="checkbox"
             checked={again}
-            onChange={(e) => allow(e.target.checked)}
+            onChange={(e) => (e.target.checked ? propose(true) : revoke())}
           />
           本次拍摄内，重拍后自动分析
         </label>
@@ -337,17 +434,19 @@ export function CreativeReview({
                     <p>分析这张现场照，给你三种拍法和相似实拍。</p>
                   </div>
                   {focusPicker}
-                  {consent}
+                  {!blocked && consent}
                   {error && <p role="alert">{error}</p>}
                   <button
                     className="primary"
-                    onClick={() => {
-                      if (shot.source !== "album") setAuto(again);
-                      void analyze();
-                    }}
+                    disabled={clearing || blocked}
+                    onClick={approve}
                   >
                     <Sparkles size={18} />
-                    {error ? "重试分析" : "同意并分析这张照片"}
+                    {blocked
+                      ? "今日分析额度已用完"
+                      : error
+                        ? "重试分析"
+                        : "同意并分析这张照片"}
                   </button>
                   <button className="link" onClick={() => showManual(!manual)}>
                     {manual ? "收起搜索" : "自己找参考图"}
@@ -360,6 +459,11 @@ export function CreativeReview({
                   subject={subject}
                   useRefImage={(ref) => follow({ ...choice, ref })}
                 />
+              )}
+              {edit && (
+                <button className="soft" onClick={edit}>
+                  在本机调色
+                </button>
               )}
               {handPick}
             </>
@@ -400,17 +504,22 @@ export function CreativeReview({
             <ChevronDown size={15} />
           </button>
         )}
+        {ticket.current && !clearing && (
+          <button
+            className="link endAnalysis"
+            onClick={() => void endAnalysis()}
+          >
+            结束分析并清除项目暂存
+          </button>
+        )}
         {editor && (
           <div className="stack message">
             {focusPicker}
             {consent}
             <button
               className="primary"
-              disabled={busy !== null}
-              onClick={() => {
-                if (shot.source !== "album") setAuto(again);
-                void analyze();
-              }}
+              disabled={busy !== null || blocked}
+              onClick={approve}
             >
               同意并重新分析
             </button>

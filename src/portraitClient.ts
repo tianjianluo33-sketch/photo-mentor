@@ -56,11 +56,25 @@ export async function preparePortrait(file: File) {
   }
 }
 
-async function request(path: string, data: unknown, signal: AbortSignal) {
+// The secret is scoped to this page's JS lifetime. Never put it in URLs,
+// storage, analytics or the model payload.
+let session = "";
+async function request(
+  path: string,
+  data: unknown,
+  signal: AbortSignal,
+  operation = crypto.randomUUID(),
+) {
   if (!portraitEndpoint) throw new Error("此站点尚未连接 AI 服务。");
+  session ||= crypto.randomUUID();
   const res = await fetch(portraitEndpoint + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Frame-Session": session,
+      "Idempotency-Key": operation,
+    },
+    keepalive: path === "/forget",
     body: JSON.stringify(data),
     signal,
     credentials: "omit",
@@ -153,8 +167,9 @@ export async function requestScene(
   photo: string,
   context: SceneContext,
   signal: AbortSignal,
+  operation?: ReturnType<typeof crypto.randomUUID>,
 ) {
-  const data = await request("/scene", { photo, context }, signal);
+  const data = await request("/scene", { photo, context }, signal, operation);
   if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
     throw new Error("现场分析不完整，请重试。");
   return {
@@ -162,6 +177,20 @@ export async function requestScene(
     ticket: data.ticket as string,
     claudeAvailable: data.claudeAvailable === true,
   };
+}
+
+export async function forgetScene(ticket: string) {
+  if (!ticket || !portraitEndpoint) return false;
+  try {
+    const data = await request(
+      "/forget",
+      { ticket },
+      AbortSignal.timeout(8000),
+    );
+    return data?.cleared === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function requestMatches(

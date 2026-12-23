@@ -16,11 +16,13 @@
     "format:check": "prettier --check src tests *.json *.ts index.html .github/workflows/*.yml"
   },
   "dependencies": {
+    "@libsql/client": "0.18.0",
     "@mediapipe/tasks-vision": "0.10.35",
     "lucide-react": "1.47.0",
     "qrcode.react": "4.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "sharp": "0.35.6",
     "three": "0.180.0"
   },
   "devDependencies": {

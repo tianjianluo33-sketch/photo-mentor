@@ -22,6 +22,7 @@ import { CreativeReview, type Selection, type Shot } from "./CreativeReview";
 import { WebPhotos, type Reference } from "./References";
 import { Buddy } from "./buddy";
 import {
+  learnShot,
   loadPhoto,
   measure,
   neutral,
@@ -29,10 +30,10 @@ import {
   recipes,
   renderPhoto,
   trace,
-  type Look,
   type Profile,
   type Guide,
 } from "./vision";
+import { draft, editDraft, canAutoAnalyze, type Draft } from "./review";
 import type { ShotSource } from "./scene";
 import type { Target } from "./poses/body";
 import { ModelPanel, ModelStrip } from "./poses/ModelScreen";
@@ -74,28 +75,35 @@ type Props = {
   update: (p: Profile) => void;
   exit: () => void;
 };
-type Result = { src: string; source: ShotSource; guided: boolean };
 
 // Optional local edits are confined to a finished quick shot, never to the creative workflow.
 function Finished({
   result,
   model,
   profile,
+  change,
   save,
   again,
   analyze,
   exit,
 }: {
-  result: Result;
+  result: Draft;
+  change: (draft: Draft) => void;
   model: ModelGuide;
   profile: Profile;
-  save: (v: Look) => void;
+  save: () => void;
   again: () => void;
-  analyze: () => void;
+  analyze: (photo: string) => void;
   exit: () => void;
 }) {
-  const [look, setLook] = useState<Look>("natural");
-  const [ev, offset] = useState(0);
+  const { look, ev } = result;
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, sayExport] = useState("");
+  function edit(delta: Parameters<typeof editDraft>[1]) {
+    setExporting(false);
+    show(false);
+    change(editDraft(result, delta));
+  }
   const [img, load] = useState<HTMLImageElement>();
   const [compare, show] = useState(false);
   useEffect(() => {
@@ -109,7 +117,7 @@ function Finished({
     return () => {
       disposed = true;
     };
-  }, [result]);
+  }, [result.src, result.guided]);
   const light = useMemo(() => (img ? measure(img) : neutral), [img]);
   const output = useMemo(
     () =>
@@ -118,6 +126,44 @@ function Finished({
         : result.src,
     [img, light, result.src, look, ev],
   );
+  // Use the rendered image for downloads and the optional phone share sheet.
+  // Keep the original data URL as a fallback for embedded browsers.
+  const [download, offer] = useState<{
+    src: string;
+    url: string;
+    file: File;
+    share: boolean;
+  }>();
+  useEffect(() => {
+    let url = "";
+    const timer = window.setTimeout(() => {
+      try {
+        const bytes = Uint8Array.from(
+          atob(output.slice(output.indexOf(",") + 1)),
+          (ch) => ch.charCodeAt(0),
+        );
+        const file = new File([bytes], "FRAME-" + Date.now() + ".jpg", {
+          type: "image/jpeg",
+        });
+        url = URL.createObjectURL(file);
+        offer({
+          src: output,
+          url,
+          file,
+          share:
+            typeof navigator.share === "function" &&
+            navigator.canShare?.({ files: [file] }) === true,
+        });
+      } catch {
+        offer(undefined);
+      }
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [output]);
+  const local = download?.src === output ? download : undefined;
   return (
     <div className="studioGrid">
       <div className="viewfinder">
@@ -136,8 +182,7 @@ function Finished({
                   key={k}
                   aria-pressed={k === look}
                   onClick={() => {
-                    setLook(k);
-                    show(false);
+                    edit({ look: k });
                   }}
                 >
                   {recipes[k].tag}
@@ -154,12 +199,11 @@ function Finished({
                 step=".05"
                 value={ev}
                 onChange={(e) => {
-                  offset(Number(e.target.value));
-                  show(false);
+                  edit({ ev: Number(e.target.value) });
                 }}
               />
               <small>{ev.toFixed(2)}</small>
-              <button onClick={() => offset(0)}>重置</button>
+              <button onClick={() => edit({ ev: 0 })}>重置</button>
             </div>
             {output !== result.src && (
               <button
@@ -172,29 +216,93 @@ function Finished({
             )}
           </>
         )}
+        {profile.remember &&
+          !result.recorded &&
+          (!result.guided || result.suggestion) && (
+            <label className="autoChoice">
+              <input
+                type="checkbox"
+                checked={result.skip}
+                onChange={(e) => change({ ...result, skip: e.target.checked })}
+              />
+              本次不记住
+            </label>
+          )}
         <a
           className="primary"
-          href={output}
-          download={"FRAME-" + Date.now() + ".jpg"}
-          onClick={() => save(look)}
+          href={local?.url ?? output}
+          download={local?.file.name ?? "FRAME.jpg"}
+          onClick={() => {
+            sayExport("");
+            setExporting(true);
+          }}
         >
           <Download size={18} />
           保存 JPEG
         </a>
+        {local?.share && (
+          <button
+            className="soft"
+            onClick={async () => {
+              sayExport("");
+              try {
+                await navigator.share({ files: [local.file] });
+                setExporting(true);
+              } catch (e) {
+                if (!(e instanceof Error && e.name === "AbortError"))
+                  sayExport("无法打开系统分享，请使用保存 JPEG。");
+              }
+            }}
+          >
+            用系统分享或存入相册
+          </button>
+        )}
+        {exportMessage && <small role="alert">{exportMessage}</small>}
+        {exporting && (
+          <div className="reviewControls stack" role="status">
+            请在下载目录或相册查看文件。若浏览器只打开图片，请长按图片保存。
+            <button
+              className="soft"
+              onClick={() => {
+                save();
+                setExporting(false);
+              }}
+            >
+              {profile.remember &&
+              !result.skip &&
+              !result.recorded &&
+              (!result.guided || result.suggestion)
+                ? "已确认保存，记住这次风格"
+                : "已确认保存"}
+            </button>
+          </div>
+        )}
+        {result.confirmed && !exporting && (
+          <small role="status">你已确认保存这张成片。</small>
+        )}
         <button className="soft" onClick={again}>
           <RefreshCw size={16} />
           再拍一张
         </button>
         {!result.guided && (
-          <button className="link" onClick={analyze}>
-            <Sparkles size={16} />
-            分析这张照片
-          </button>
+          <div className="row reviewActions">
+            <button className="link" onClick={() => analyze(output)}>
+              <Sparkles size={16} />
+              {output === result.src ? "分析这张照片" : "分析当前效果"}
+            </button>
+            {output !== result.src && (
+              <button className="link" onClick={() => analyze(result.src)}>
+                分析原图
+              </button>
+            )}
+          </div>
         )}
         <button className="link" onClick={exit}>
           回到首页
         </button>
-        <small>照片保留在本机，不含辅助线。退出前请先保存。</small>
+        <small>
+          照片只暂存在当前页面，导出不含辅助线。重拍可以恢复上一张。
+        </small>
       </section>
     </div>
   );
@@ -233,7 +341,7 @@ function GuidePreview({
     </>
   );
 }
-export function Taking({ how, profile, tone, update, exit }: Props) {
+export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
   const model = useModelGuide();
   const [camera, open] = useState<CameraMode | null>(
     how === "creative" || how === "quick" ? how : null,
@@ -246,7 +354,62 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       : null,
   );
   const [guide, setGuide] = useState<Guidance>();
-  const [result, finish] = useState<Result | null>(null);
+  const [result, finish] = useState<Draft | null>(null);
+  const [previous, keep] = useState<Draft | null>(null);
+  const unsavedScene =
+    scene &&
+    !scene.demo &&
+    (scene.fromEdit ? !scene.fromEdit.confirmed : scene.source !== "album");
+  const hasWork = !!(
+    (result && !result.confirmed) ||
+    (previous && !previous.confirmed) ||
+    unsavedScene
+  );
+  function exit() {
+    if (
+      hasWork &&
+      !window.confirm(
+        "退出会清除本页暂存的照片和调整。已保存的文件不受影响。确定放弃草稿？",
+      )
+    )
+      return;
+    cancel();
+    model.stop();
+    goHome();
+  }
+  function restore() {
+    if (!previous) return;
+    cancel();
+    open(null);
+    allow(false);
+    if (!previous.guided) {
+      setScene(null);
+      setGuide(undefined);
+      quickMode(true);
+    }
+    finish(previous);
+    keep(null);
+  }
+  function restoreReplacingCurrent() {
+    if (
+      ((result && !result.confirmed) || unsavedScene) &&
+      !window.confirm("放弃当前照片并恢复上一张？")
+    )
+      return;
+    restore();
+  }
+  function retainCurrent() {
+    if (
+      previous &&
+      !previous.confirmed &&
+      !window.confirm("只能暂存一张旧照片。用当前照片替换上一张草稿？")
+    )
+      return false;
+    if (result) keep(result);
+    else if (scene && !scene.demo)
+      keep(scene.fromEdit ?? draft(scene.src, scene.source));
+    return true;
+  }
   const [auto, allow] = useState(false);
   const [busy, wait] = useState(false);
   const [msg, note] = useState("");
@@ -257,13 +420,14 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   const pendingRef = useRef<Selection | undefined>(undefined);
   const chosen = useRef<Selection | undefined>(undefined);
   const fileIntent = useRef<CameraMode>("creative");
-  const remembered = useRef(false);
+
   function cancel() {
     seq.current++;
     wait(false);
     note("");
   }
   function start(mode: CameraMode) {
+    if ((result || (scene && mode !== "follow")) && !retainCurrent()) return;
     cancel();
     if (mode === "follow") model.retake();
     else model.stop();
@@ -278,14 +442,61 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   function back() {
     cancel();
     model.stop();
-    if (result) {
-      if (result.guided) finish(null);
+    if (camera) {
+      allow(false);
+      if (previous && (camera !== "follow" || previous.guided)) restore();
+      else if (guide) open(null);
+      else exit();
+    } else if (result) {
+      if (result.guided) {
+        if (retainCurrent()) finish(null);
+      } else if (result.source === "album") exit();
       else start("quick");
     } else if (guide && how !== "guide") {
       setGuide(undefined);
+    } else if (scene?.fromEdit) {
+      allow(false);
+      finish(scene.fromEdit);
+      setScene(null);
+    } else if (scene && !scene.demo && scene.source === "album") {
+      setScene(null);
+      finish(draft(scene.src, scene.source));
     } else if (scene && !scene.demo) start("creative");
     else exit();
   }
+  // Keep browser back inside the active workflow. The history entry holds
+  // only a marker, never image bytes, a session secret, or a photo URL.
+  const backAction = useRef(back);
+  backAction.current = back;
+  useEffect(() => {
+    const marker = Date.now();
+    const push = () => history.pushState({ frameCapture: marker }, "");
+    function navigate() {
+      if (location.hash.includes("model=")) return;
+      push();
+      backAction.current();
+    }
+    // Some embedded file viewers don't allow history changes.
+    try {
+      push();
+    } catch {
+      return;
+    }
+    window.addEventListener("popstate", navigate);
+    return () => {
+      window.removeEventListener("popstate", navigate);
+      if (history.state?.frameCapture === marker) history.back();
+    };
+  }, []);
+  useEffect(() => {
+    if (!hasWork) return;
+    function protect(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    window.addEventListener("beforeunload", protect);
+    return () => window.removeEventListener("beforeunload", protect);
+  }, [hasWork]);
   function upload(intent: CameraMode) {
     fileIntent.current = intent;
     file.current?.click();
@@ -329,30 +540,47 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
     }
   }
   function capture(src: string, source: ShotSource, mode: CameraMode) {
+    if (source === "album" && scene && !scene.demo && !retainCurrent()) {
+      cancel();
+      return;
+    }
+    const automatic = canAutoAnalyze(auto, source, mode);
+    if (!automatic) allow(false);
     cancel();
     if (mode === "follow") model.captured(src);
     if (source !== "album") lens.current = source;
     open(null);
     finish(null);
     if (mode === "creative") {
-      setScene({ id: seq.current, src, source });
+      setScene({ id: seq.current, src, source, automatic });
       quickMode(false);
       setGuide(undefined);
     } else {
-      remembered.current = false;
-      finish({ src, source, guided: mode === "follow" });
+      const choice = mode === "follow" ? chosen.current : undefined;
+      finish(
+        draft(
+          src,
+          source,
+          mode === "follow",
+          choice?.idea
+            ? { subject: choice.subject, look: choice.idea.look }
+            : undefined,
+        ),
+      );
     }
   }
-  function save(look: Look) {
-    if (remembered.current || !profile.remember || !result) return;
-    const selected = result.guided ? chosen.current : undefined;
-    if (result.guided && !selected?.idea) return;
-    update({
-      ...profile,
-      subject: selected?.subject ?? profile.subject,
-      history: [...profile.history.slice(-14), selected?.idea?.look ?? look],
-    });
-    remembered.current = true;
+  function save() {
+    if (!result) return;
+    if (!result.recorded && (!result.guided || result.suggestion)) {
+      const next = learnShot(
+        profile,
+        result.suggestion?.look ?? result.look,
+        result.suggestion?.subject ?? null,
+        result.skip,
+      );
+      if (next !== profile) update(next);
+    }
+    finish({ ...result, confirmed: true, recorded: true });
   }
   async function pick(input: HTMLInputElement, isRef: boolean) {
     const f = input.files?.[0];
@@ -391,7 +619,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [scene, guide, result, camera]);
+  }, [scene, guide, result?.id, camera]);
   const ref = guide?.ref;
   return (
     <div className="capture">
@@ -422,11 +650,18 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
           onShutter={(src, source) => capture(src, source, camera)}
           onAlbum={() => upload(camera)}
           onMode={(mode) => {
+            allow(false);
             open(mode);
             quickMode(mode === "quick");
           }}
           onClose={(error) => {
             model.stop();
+            allow(false);
+            if (previous && (camera !== "follow" || previous.guided)) {
+              restore();
+              if (error) note(error);
+              return;
+            }
             if (!error && !guide) {
               exit();
               return;
@@ -461,6 +696,11 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
             <X />
           </button>
         </div>
+        {previous && (!guide || result || previous.guided) && (
+          <button className="link" onClick={restoreReplacingCurrent}>
+            恢复上一张草稿
+          </button>
+        )}
         {msg && (
           <p className="note" role="status">
             {msg}
@@ -499,6 +739,11 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
               auto={auto}
               setAuto={allow}
               retake={() => start("creative")}
+              edit={
+                scene.source === "album" && !scene.demo && !scene.fromEdit
+                  ? back
+                  : undefined
+              }
               replace={() => upload("creative")}
               follow={follow}
               importRef={importRef}
@@ -507,15 +752,24 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
         )}
         {result ? (
           <Finished
+            key={result.id}
             model={model}
             result={result}
             profile={profile}
+            change={finish}
             save={save}
             exit={exit}
             again={() => start(result.guided ? "follow" : "quick")}
-            analyze={() => {
+            analyze={(src) => {
+              cancel();
               allow(false);
-              capture(result.src, result.source, "creative");
+              finish(null);
+              setScene({
+                id: seq.current,
+                src,
+                source: result.source,
+                fromEdit: result,
+              });
             }}
           />
         ) : guide ? (

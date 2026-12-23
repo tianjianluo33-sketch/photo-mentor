@@ -1,3 +1,4 @@
+import { jpeg, requestHeaders } from "./studioFixtures.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
@@ -11,13 +12,7 @@ import {
 import { isPortraitPlan } from "../src/portrait.ts";
 
 const urlOrigin = "https://photos.example";
-const scene =
-  "data:image/jpeg;base64," +
-  Buffer.concat([
-    Buffer.from([255, 216, 255, 224]),
-    Buffer.alloc(32),
-    Buffer.from([255, 217]),
-  ]).toString("base64");
+const scene = await jpeg();
 const input = { photo: scene, device: "camera", equipment: "R50" };
 const plan = {
   title: "窗边",
@@ -60,7 +55,7 @@ async function fixture(t, overrides = {}) {
   return (path, data?, origin = urlOrigin) =>
     fetch(base + path, {
       method: data === undefined ? "GET" : "POST",
-      headers: { "Content-Type": "application/json", Origin: origin },
+      headers: { ...requestHeaders(), Origin: origin },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
 }

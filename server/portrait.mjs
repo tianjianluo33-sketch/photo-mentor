@@ -1,4 +1,6 @@
 import { createServer } from "node:http";
+import { validPhoto } from "./photos.mjs";
+import { createUsage } from "./usage.mjs";
 import { modelScreens } from "./modelScreens.mjs";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
@@ -28,7 +30,9 @@ const base = "/api/portrait";
 const astra = "gpt-6.3-astra";
 const sunburst = "gpt-image-2.6-sunburst";
 const minute = 60_000;
-const day = 24 * 60 * minute;
+const validId = (value) =>
+  typeof value === "string" &&
+  /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 const fail = (status, message) => new ServiceError(status, message);
 
 async function readJson(req, limit) {
@@ -65,23 +69,6 @@ function chatLines(messages) {
   return messages.map((line) => line.trim());
 }
 
-function validPhoto(photo) {
-  if (
-    typeof photo !== "string" ||
-    !photo.startsWith("data:image/jpeg;base64,/9j/")
-  )
-    return false;
-  const data = photo.slice("data:image/jpeg;base64,".length);
-  if (
-    data.length < 24 ||
-    data.length % 4 !== 0 ||
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
-  )
-    return false;
-  const bytes = Buffer.from(data, "base64");
-  return bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
-}
-
 export function createPortraitServer({
   env = process.env,
   planProvider = analyze,
@@ -92,7 +79,13 @@ export function createPortraitServer({
   matchProvider = matchPhotos,
   imageProvider = editPhoto,
   now = Date.now,
+  log = env === process.env
+    ? (event) => console.log(JSON.stringify(event))
+    : () => {},
 } = {}) {
+  const revision = /^[0-9a-f]{7,64}$/i.test(env.RENDER_GIT_COMMIT || "")
+    ? env.RENDER_GIT_COMMIT.slice(0, 12)
+    : "local";
   const claude = claudeConfig(env);
   const models = {
     vision: env.OPENAI_VISION_MODEL || astra,
@@ -105,42 +98,90 @@ export function createPortraitServer({
       .split(",")
       .map((v) => v.trim()),
   );
-  const parsedLimit = Number(env.PORTRAIT_DAILY_CALLS ?? 24);
-  if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1)
-    throw new Error("PORTRAIT_DAILY_CALLS must be a positive integer");
+  const usage = createUsage(env, fail, log, now, env !== process.env);
   const tickets = new Map();
   const screens = modelScreens(now, fail);
   const callers = new Map();
-  const starts = [];
-  let active = 0;
+  let decoding = 0;
+  async function validImages(images, side) {
+    if (decoding >= 3) throw fail(429, "正在处理照片，请稍后再试。");
+    decoding++;
+    try {
+      for (const image of images)
+        if (!(await validPhoto(image, side))) return false;
+      return true;
+    } finally {
+      decoding--;
+    }
+  }
+  function forget(id) {
+    const entry = tickets.get(id);
+    if (!entry) return;
+    tickets.delete(id);
+    entry.lifetime.abort();
+    entry.photo = null;
+  }
   function clean() {
     screens.clean();
     const t = now();
-    for (const [id, entry] of tickets)
-      if (entry.expires <= t && !entry.busy) tickets.delete(id);
+    for (const [id, entry] of tickets) if (entry.expires <= t) forget(id);
     for (const [id, entry] of callers) if (t >= entry.until) callers.delete(id);
-    while (starts.length && t - starts[0] >= day) starts.shift();
   }
   const timer = setInterval(clean, minute).unref();
-  function countCalls(ip, slots = 1) {
-    clean();
-    const rate = callers.get(ip) ?? { count: 0, until: now() + 10 * minute };
-    if (starts.length + slots > parsedLimit)
-      throw fail(429, "今日 AI 体验额度已用完，请稍后再来。");
-    if (rate.count + slots > 8) throw fail(429, "当前请求较多，请稍后再试。");
-    for (let i = 0; i < slots; i++) starts.push(now());
-    rate.count += slots;
-    callers.set(ip, rate);
-  }
-  function reserve(ip, slots = 1) {
-    if (active >= 3) throw fail(429, "当前请求较多，请稍后再试。");
-    countCalls(ip, slots);
-    active++;
-  }
+  const purge = setInterval(
+    () => void usage.cleanup().catch(() => {}),
+    60 * minute,
+  ).unref();
   const server = createServer(async (req, res) => {
+    const started = now();
+    let lease,
+      linked,
+      kind = "other";
     const origin = req.headers.origin;
+    const session = req.headers["x-frame-session"];
+    const operation = req.headers["idempotency-key"];
+    function getTicket(ticket) {
+      clean();
+      const entry = tickets.get(ticket);
+      if (!entry || entry.session !== session)
+        throw fail(410, "本次拍摄会话已结束，请重新分析。");
+      linked = entry;
+      return entry;
+    }
+    async function reserve(ip, slots = 1, retry = false) {
+      clean();
+      if (aborted.signal.aborted || linked?.lifetime.signal.aborted)
+        throw fail(410, "拍摄会话已结束。");
+      const rate = callers.get(ip) ?? { count: 0, until: now() + 10 * minute };
+      if (rate.count + slots > 8) throw fail(429, "当前请求较多，请稍后再试。");
+      callers.set(ip, rate);
+      rate.count += slots;
+      try {
+        const id = await usage.reserve(operation, kind, slots, retry);
+        if (!retry) lease = id;
+      } catch (e) {
+        rate.count -= slots;
+        throw e;
+      }
+      if (aborted.signal.aborted || linked?.lifetime.signal.aborted)
+        throw fail(410, "拍摄会话已结束。");
+    }
+    res.once("close", () => {
+      if (kind !== "other")
+        log({
+          event: "request",
+          revision,
+          kind,
+          status: res.writableEnded ? res.statusCode : 499,
+          ms: Math.max(0, now() - started),
+        });
+    });
     const path = req.url?.split("?")[0];
     const send = (status, data) => {
+      if (status === 200 && linked?.lifetime.signal.aborted) {
+        status = 410;
+        data = { error: "拍摄会话已结束。" };
+      }
       if (!res.destroyed)
         res
           .writeHead(status, {
@@ -167,16 +208,21 @@ export function createPortraitServer({
         res
           .writeHead(204, {
             "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-            "Access-Control-Allow-Headers": "Content-Type",
+            "Access-Control-Allow-Headers":
+              "Content-Type, X-Frame-Session, Idempotency-Key",
             "Access-Control-Max-Age": "600",
           })
           .end();
         return;
       }
       if (req.method === "GET" && path === base + "/claude/status")
-        return send(200, claude.status);
+        return send(
+          200,
+          (await usage.paused()) ? { configured: false } : claude.status,
+        );
       if (req.method === "GET" && path === base + "/status") {
-        if (!env.OPENAI_API_KEY) return send(200, { configured: false });
+        if (!env.OPENAI_API_KEY || (await usage.paused()))
+          return send(200, { configured: false });
         // Never echo arbitrary environment values in a public response.
         const names = Object.entries(models).map(([task, id]) => [
           task,
@@ -194,6 +240,7 @@ export function createPortraitServer({
           base + "/scene",
           base + "/pose",
           base + "/model-screen",
+          base + "/forget",
           base + "/chat",
           base + "/claude",
           base + "/matches",
@@ -207,6 +254,19 @@ export function createPortraitServer({
           : req.socket.remoteAddress) || "local";
       if (path === base + "/model-screen")
         return send(200, screens.handle(await readJson(req, 2048), ip));
+      kind = path.slice(base.length + 1);
+      if (!validId(session) || !validId(operation))
+        throw fail(428, "请刷新拍摄页面后再试。");
+      if (path === base + "/forget") {
+        const data = await readJson(req, 256);
+        if (!validId(data?.ticket)) throw fail(400, "无效的拍摄会话。");
+        // A missing ticket and an unrelated visitor look the same. Never
+        // confirm removal unless this process actually held the session.
+        if (tickets.get(data.ticket)?.session !== session)
+          throw fail(410, "本次拍摄会话已结束或不可用。");
+        forget(data.ticket);
+        return send(200, { cleared: true });
+      }
       if (path === base + "/claude") {
         if (!claude.key) throw fail(503, "Claude 尚未启用。");
         const data = await readJson(req, 18_000);
@@ -218,169 +278,153 @@ export function createPortraitServer({
         else if (task === "profile") brief = profileSummary(data.profile);
         else {
           clean();
-          const entry = tickets.get(data.ticket);
+          const entry = getTicket(data.ticket);
           if (!entry?.analysis || entry.expires <= now())
             throw fail(410, "本次拍摄方案已过期，请重新分析。");
           brief = sceneBrief(entry, task, data.idea);
         }
-        reserve(ip);
-        try {
-          const result = await claudeProvider({
-            key: claude.key,
-            model: claude.models[task],
-            task,
-            messages,
-            brief,
-            signal: AbortSignal.any([
-              aborted.signal,
-              AbortSignal.timeout(90_000),
-            ]),
-          });
-          send(200, result);
-        } finally {
-          active--;
-        }
+        await reserve(ip);
+        const result = await claudeProvider({
+          key: claude.key,
+          model: claude.models[task],
+          task,
+          messages,
+          brief,
+          signal: AbortSignal.any([
+            aborted.signal,
+            ...(linked ? [linked.lifetime.signal] : []),
+            AbortSignal.timeout(90_000),
+          ]),
+        });
+        send(200, result);
         return;
       }
       const key = env.OPENAI_API_KEY;
       if (!key) throw fail(503, "此站点尚未配置 AI 服务，可先手动找参考图。");
       if (path === base + "/chat") {
         const messages = chatLines((await readJson(req, 18_000))?.messages);
-        reserve(ip);
-        try {
-          const reply = await chatProvider({
-            key,
-            model: models.chat,
-            messages,
-            signal: AbortSignal.any([
-              aborted.signal,
-              AbortSignal.timeout(90_000),
-            ]),
-          });
-          send(200, { reply });
-        } finally {
-          active--;
-        }
+        await reserve(ip);
+        const reply = await chatProvider({
+          key,
+          model: models.chat,
+          messages,
+          signal: AbortSignal.any([
+            aborted.signal,
+            AbortSignal.timeout(90_000),
+          ]),
+        });
+        send(200, { reply });
         return;
       }
       if (path === base + "/pose") {
         const data = await readJson(req, 1_650_000);
-        if (data?.consent !== true || !validPhoto(data.photo))
+        if (data?.consent !== true || !(await validImages([data.photo], 1024)))
           throw fail(400, "请先确认使用这张参考图来推测姿势。");
-        reserve(ip);
-        try {
-          const estimate = await poseProvider({
-            key,
-            visionModel: models.vision,
-            photo: data.photo,
-            signal: AbortSignal.any([
-              aborted.signal,
-              AbortSignal.timeout(60_000),
-            ]),
-          });
-          send(200, { estimate });
-        } finally {
-          active--;
-        }
+        await reserve(ip);
+        const estimate = await poseProvider({
+          key,
+          visionModel: models.vision,
+          photo: data.photo,
+          signal: AbortSignal.any([
+            aborted.signal,
+            AbortSignal.timeout(60_000),
+          ]),
+        });
+        send(200, { estimate });
         return;
       }
       if (path === base + "/scene") {
         const data = await readJson(req, 2_550_000);
-        if (!validPhoto(data?.photo) || !isSceneContext(data.context))
+        if (
+          !isSceneContext(data?.context) ||
+          !(await validImages([data.photo], 1280))
+        )
           throw fail(400, "照片或拍摄偏好无效，请重新选择照片。");
         // One vision call covers all three ideas. A reference is charged only on demand.
-        reserve(ip);
+        await reserve(ip);
+        const { source, focus, orientation, group, tastes } = data.context;
+        const input = {
+          key,
+          visionModel: models.vision,
+          photo: data.photo,
+          context: { source, focus, orientation, group, tastes },
+          signal: AbortSignal.any([
+            aborted.signal,
+            AbortSignal.timeout(90_000),
+          ]),
+        };
+        let analysis;
         try {
-          const input = {
-            key,
-            visionModel: models.vision,
-            photo: data.photo,
-            context: data.context,
-            signal: AbortSignal.any([
-              aborted.signal,
-              AbortSignal.timeout(90_000),
-            ]),
-          };
-          let analysis;
-          try {
-            analysis = await sceneProvider(input);
-          } catch (error) {
-            // Only retry an incomplete set of ideas. Keep the same deadline and charge the
-            // second call against both quotas without starting another concurrent operation.
-            if (
-              !(error instanceof IncompleteSceneError) ||
-              input.signal.aborted
-            )
-              throw error;
-            countCalls(ip);
-            analysis = await sceneProvider({ ...input, retry: true });
-          }
-          if (aborted.signal.aborted) return;
-          const ticket = randomUUID();
-          tickets.set(ticket, {
-            analysis,
-            tastes: data.context.tastes,
-            source: data.context.source,
-            photo: data.photo,
-            orientation: data.context.orientation,
-            expires: now() + 10 * minute,
-            remaining: analysis.ideas.map(() => 2),
-            matchAttempts: 0,
-            busy: false,
-          });
-          send(200, {
-            analysis,
-            ticket,
-            ...(claude.key && { claudeAvailable: true }),
-          });
-        } finally {
-          active--;
+          analysis = await sceneProvider(input);
+        } catch (error) {
+          // Only retry an incomplete set of ideas. Keep the same deadline and charge the
+          // second call against both quotas without starting another concurrent operation.
+          if (!(error instanceof IncompleteSceneError) || input.signal.aborted)
+            throw error;
+          await reserve(ip, 1, true);
+          analysis = await sceneProvider({ ...input, retry: true });
         }
+        if (aborted.signal.aborted) return;
+        const ticket = randomUUID();
+        tickets.set(ticket, {
+          session,
+          lifetime: new AbortController(),
+          analysis,
+          tastes: data.context.tastes,
+          source: data.context.source,
+          photo: data.photo,
+          orientation: data.context.orientation,
+          expires: now() + 10 * minute,
+          remaining: analysis.ideas.map(() => 2),
+          matchAttempts: 0,
+          busy: false,
+        });
+        send(200, {
+          analysis,
+          ticket,
+          ...(claude.key && { claudeAvailable: true }),
+        });
         return;
       }
       if (path === base + "/plan") {
         const data = await readJson(req, 2_550_000);
         if (
-          !validPhoto(data?.photo) ||
+          !(await validImages([data?.photo], 1440)) ||
           !["phone", "camera"].includes(data.device) ||
           typeof data.equipment !== "string" ||
           data.equipment.length > 160
         )
           throw fail(400, "照片或器材设置无效，请重新选择照片。");
-        reserve(ip, 2);
-        try {
-          const plan = await planProvider({
-            key,
-            visionModel: models.vision,
-            photo: data.photo,
-            device: data.device,
-            equipment: data.equipment,
-            signal: AbortSignal.any([
-              aborted.signal,
-              AbortSignal.timeout(90_000),
-            ]),
-          });
-          if (aborted.signal.aborted) return;
-          const ticket = randomUUID();
-          tickets.set(ticket, {
-            plan,
-            photo: data.photo,
-            expires: now() + 10 * minute,
-            attempts: 0,
-            busy: false,
-          });
-          send(200, { plan, ticket });
-        } finally {
-          active--;
-        }
+        await reserve(ip, 2);
+        const plan = await planProvider({
+          key,
+          visionModel: models.vision,
+          photo: data.photo,
+          device: data.device,
+          equipment: data.equipment,
+          signal: AbortSignal.any([
+            aborted.signal,
+            AbortSignal.timeout(90_000),
+          ]),
+        });
+        if (aborted.signal.aborted) return;
+        const ticket = randomUUID();
+        tickets.set(ticket, {
+          session,
+          lifetime: new AbortController(),
+          plan,
+          photo: data.photo,
+          expires: now() + 10 * minute,
+          attempts: 0,
+          busy: false,
+        });
+        send(200, { plan, ticket });
         return;
       }
       const matching = path === base + "/matches";
       const data = await readJson(req, matching ? 1_200_000 : 256);
       clean();
-      const entry = tickets.get(data?.ticket);
-      if (!entry || entry.expires <= now())
-        throw fail(410, "这次生成会话已结束，请重新分析现场照。");
+      const entry = getTicket(data?.ticket);
       if (matching) {
         // The original comes only from this short-lived analysis ticket. Never fetch user URLs.
         if (
@@ -389,17 +433,18 @@ export function createPortraitServer({
           data.candidates.length < 1 ||
           data.candidates.length > maxCandidates ||
           !data.candidates.every(
-            (image) => validPhoto(image) && image.length <= 95_000,
-          )
+            (image) => typeof image === "string" && image.length <= 95_000,
+          ) ||
+          !(await validImages(data.candidates, 256))
         )
           throw fail(400, "参考图信息无效，请重新搜索。");
         if (entry.matching) throw fail(409, "正在比对实拍，请稍后再试。");
         if (entry.matchAttempts >= 2)
           throw fail(410, "本次比对已结束，可手动搜索实拍。");
-        reserve(ip);
         entry.matching = true;
-        entry.matchAttempts++;
         try {
+          await reserve(ip);
+          entry.matchAttempts++;
           const matches = await matchProvider({
             key,
             visionModel: models.matches,
@@ -407,6 +452,7 @@ export function createPortraitServer({
             analysis: entry.analysis,
             candidates: data.candidates,
             signal: AbortSignal.any([
+              entry.lifetime.signal,
               aborted.signal,
               AbortSignal.timeout(90_000),
             ]),
@@ -416,7 +462,6 @@ export function createPortraitServer({
           if (claude.key) entry.matches = matches;
           send(200, { matches });
         } finally {
-          active--;
           entry.matching = false;
         }
         return;
@@ -433,11 +478,11 @@ export function createPortraitServer({
         if (!entry.remaining[index])
           throw fail(410, "这个方案的生图次数已用完。");
       }
-      reserve(ip, !entry.analysis && entry.attempts === 0 ? 0 : 1);
       entry.busy = true;
-      if (entry.analysis) entry.remaining[index]--;
-      else entry.attempts++;
       try {
+        await reserve(ip, !entry.analysis && entry.attempts === 0 ? 0 : 1);
+        if (entry.analysis) entry.remaining[index]--;
+        else entry.attempts++;
         const image = await imageProvider({
           key,
           imageModel: models.image,
@@ -447,6 +492,7 @@ export function createPortraitServer({
             : entry.plan,
           orientation: entry.orientation,
           signal: AbortSignal.any([
+            entry.lifetime.signal,
             aborted.signal,
             AbortSignal.timeout(240_000),
           ]),
@@ -455,7 +501,6 @@ export function createPortraitServer({
         else tickets.delete(data.ticket);
         send(200, { image });
       } finally {
-        active--;
         entry.busy = false;
         if (
           entry.analysis ? !entry.remaining.some(Boolean) : entry.attempts >= 2
@@ -469,9 +514,16 @@ export function createPortraitServer({
             ? err.message
             : "服务暂时不可用，请稍后重试。",
       });
+    } finally {
+      if (lease) await usage.release(lease);
     }
   });
-  server.on("close", () => clearInterval(timer));
+  server.on("close", () => {
+    clearInterval(timer);
+    clearInterval(purge);
+    for (const id of tickets.keys()) forget(id);
+    usage.close();
+  });
   return server;
 }
 

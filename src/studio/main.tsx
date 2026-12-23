@@ -20,10 +20,13 @@ import {
 } from "../portraitClient";
 import { Buddy } from "./buddy";
 import { Weather } from "./Weather";
+import { Privacy } from "./Privacy";
 import { cities } from "./sky";
 import { SunsetHome, useDisplay } from "./Sunset";
 import {
   readProfile,
+  savePreferences,
+  undoLearning,
   groups,
   defaults,
   subjects,
@@ -273,6 +276,7 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
           </small>
         </div>
       )}
+      <Privacy />
       <small id="talkNotice">
         {portraitEndpoint
           ? `点击发送会把问题和最近两轮文字发给 ${claude ? "Claude（Anthropic）" : "OpenAI"}，消耗 AI 额度。不发送照片，离开此页清空对话。`
@@ -345,6 +349,11 @@ function Preferences({
         ))}
       </div>
       <b>最常拍什么？</b>
+      {x.checkSubject && (
+        <small role="status">
+          旧版可能把一次跟拍当成了你的常拍题材。请核对后保存偏好。
+        </small>
+      )}
       <div className="chips row">
         {subjects.map((s) => (
           <button
@@ -417,8 +426,24 @@ function Preferences({
       </label>
       <small>
         只在本机保留最近 15
-        次出片风格与常用题材，不保存照片。关闭并保存将删除学习记录，保留你手动选择的偏好。
+        次确认保存的风格与跟拍题材。手选题材不会被学习记录改写。关闭并保存将删除学习记录。
       </small>
+      {x.remember && x.history.length > 0 && (
+        <details className="historyNote">
+          <summary>查看学习记录（{x.history.length} 次）</summary>
+          <ol>
+            {x.history.map((look, i) => (
+              <li key={i}>
+                {recipes[look].name} · {x.recentSubjects[i] ?? "未标记题材"}
+              </li>
+            ))}
+          </ol>
+          <button className="link" onClick={() => set(undoLearning(x))}>
+            撤回最近一次学习
+          </button>
+          <small>保存偏好后生效</small>
+        </details>
+      )}
       <label>
         <input
           type="checkbox"
@@ -427,12 +452,7 @@ function Preferences({
         />
         安静模式，收起主动建议
       </label>
-      <button
-        className="primary"
-        onClick={() =>
-          save({ ...x, history: x.remember ? x.history : [], ready: true }, t)
-        }
-      >
+      <button className="primary" onClick={() => save(savePreferences(x), t)}>
         保存偏好
       </button>
       <button
@@ -443,8 +463,10 @@ function Preferences({
         }}
       >
         <RotateCcw size={15} />
-        {confirm ? "再点一次清空本机偏好和记录" : "重置偏好"}
+        {confirm ? "再点一次重置拍摄偏好、学习记录和智能取景" : "重置偏好"}
       </button>
+      <small>重置将保留明暗外观和首页动效设置。</small>
+      <Privacy />
     </div>
   );
 }

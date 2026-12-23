@@ -50,7 +50,10 @@ export const recipes = {
 };
 export type Profile = {
   group: string;
+  // Explicit choices and inferred subjects must never share a field.
   subject: Subject;
+  checkSubject: boolean;
+  recentSubjects: (Subject | null)[];
   likes: Look[];
   history: Look[];
   layout: "智能" | "并排" | "大图";
@@ -61,6 +64,8 @@ export type Profile = {
 export const defaults: Profile = {
   group: groups[0],
   subject: "人像",
+  checkSubject: false,
+  recentSubjects: [],
   likes: [],
   history: [],
   layout: "智能",
@@ -80,19 +85,59 @@ export function readProfile(raw: string | null): Profile {
       return defaults;
     const valid = (v: unknown[]): Look[] =>
       v.filter((i): i is Look => looks.includes(i as Look));
+    const history = x.remember === false ? [] : valid(x.history).slice(-15);
+    const recent = Array.isArray(x.recentSubjects) ? x.recentSubjects : [];
     return {
       group: x.group,
       subject: x.subject,
+      // Legacy profiles may have had their selection replaced by a guided shot.
+      checkSubject:
+        x.checkSubject === true ||
+        (x.checkSubject === undefined &&
+          (x.ready === true || history.length > 0)),
+      recentSubjects: history.map((_, i) => {
+        const s = recent[recent.length - history.length + i];
+        return subjects.includes(s) ? s : null;
+      }),
       layout: x.layout,
       quiet: x.quiet === true,
       remember: x.remember !== false,
       ready: x.ready === true,
       likes: [...new Set(valid(x.likes))],
-      history: x.remember === false ? [] : valid(x.history).slice(-15),
+      history,
     };
   } catch {
     return defaults;
   }
+}
+export function learnShot(
+  p: Profile,
+  look: Look,
+  subject: Subject | null,
+  skip: boolean,
+) {
+  if (!p.remember || skip) return p;
+  return {
+    ...p,
+    history: [...p.history.slice(-14), look],
+    recentSubjects: [...p.recentSubjects.slice(-14), subject],
+  };
+}
+export function savePreferences(p: Profile): Profile {
+  return {
+    ...p,
+    ready: true,
+    checkSubject: false,
+    history: p.remember ? p.history : [],
+    recentSubjects: p.remember ? p.recentSubjects : [],
+  };
+}
+export function undoLearning(p: Profile) {
+  return {
+    ...p,
+    history: p.history.slice(0, -1),
+    recentSubjects: p.recentSubjects.slice(0, -1),
+  };
 }
 export function priority(p: Profile) {
   const score = (k: Look) =>

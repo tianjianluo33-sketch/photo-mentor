@@ -1,3 +1,4 @@
+import { jpeg, requestHeaders } from "./studioFixtures.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
@@ -14,13 +15,7 @@ const context = {
   orientation: "vertical",
   tastes: ["film"],
 };
-const photo =
-  "data:image/jpeg;base64," +
-  Buffer.concat([
-    Buffer.from([255, 216, 255, 224]),
-    Buffer.alloc(40),
-    Buffer.from([255, 217]),
-  ]).toString("base64");
+const photo = await jpeg();
 const analysis = {
   subject: "人像",
   observation: "窗边有光",
@@ -76,7 +71,7 @@ async function fixture(t, env = {}, overrides = {}) {
   const base = "http://127.0.0.1:" + server.address().port + "/api/portrait/";
   const req = (path, body?, from = origin) =>
     fetch(base + path, {
-      headers: { Origin: from, "Content-Type": "application/json" },
+      headers: { Origin: from, ...requestHeaders() },
       method: body === undefined ? "GET" : "POST",
       body: JSON.stringify(body),
     });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Privacy } from "./Privacy";
 import {
   CloudSun,
   Sun,
@@ -258,6 +259,7 @@ export function Weather({
         </a>
         。方位图为预报采样，非实况雷达。
       </small>
+      <Privacy />
     </div>
   );
 }

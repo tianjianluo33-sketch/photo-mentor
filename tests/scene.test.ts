@@ -1,3 +1,4 @@
+import { jpeg, requestHeaders } from "./studioFixtures.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -45,13 +46,7 @@ const sample: SceneAnalysis = {
     query: ["keyboard desk", "coffee mug", "keyboard closeup"][i],
   })),
 };
-const photo =
-  "data:image/jpeg;base64," +
-  Buffer.concat([
-    Buffer.from([255, 216, 255, 224]),
-    Buffer.alloc(40),
-    Buffer.from([255, 217]),
-  ]).toString("base64");
+const photo = await jpeg();
 const context = sceneContext(
   { ...defaults, likes: ["film"], history: ["sun", "film"] },
   "environment",
@@ -429,7 +424,7 @@ test("portrait matches require a shared setting or concrete action, compatible s
 test("the matching endpoint binds to the original, validates thumbnails, shares quota and keeps generation independent", async (t) => {
   let now = 0,
     calls = 0;
-  const thumb = photo.replace("AAAA", "AQAB");
+  const thumb = await jpeg("#123456");
   const expected = [{ number: 1, score: 8, idea: 0, tip: "保留左侧的杯子。" }];
   const server = createPortraitServer({
     env: {
@@ -460,7 +455,7 @@ test("the matching endpoint binds to the original, validates thumbnails, shares 
       "http://127.0.0.1:" + server.address().port + "/api/portrait/" + name,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders(),
         body: JSON.stringify(body),
       },
     );
@@ -577,7 +572,7 @@ test("scene analysis alone spends one slot. Each optional image is bound to a di
       "http://127.0.0.1:" + server.address().port + "/api/portrait/" + path,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders(),
         body: JSON.stringify(payload),
       },
     );
@@ -786,7 +781,7 @@ test("only an incomplete analysis can retry, once, within the same deadline and 
   const request = () =>
     fetch("http://127.0.0.1:" + server.address().port + "/api/portrait/scene", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: requestHeaders(),
       body: JSON.stringify({ photo, context }),
     });
   assert.equal((await request()).status, 200);
@@ -823,7 +818,7 @@ test("cloud pose estimation requires explicit consent, validates the still and s
       "http://127.0.0.1:" + server.address().port + "/api/portrait/" + path,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: requestHeaders(),
         body: JSON.stringify(body),
       },
     );

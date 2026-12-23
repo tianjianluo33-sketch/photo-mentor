@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     branch: codex/website-scaffold
-    buildCommand: node --version
+    buildCommand: npm ci --omit=dev
     startCommand: node --experimental-strip-types server/portrait.mjs
     healthCheckPath: /health
     envVars:
@@ -16,3 +16,5 @@ services:
         value: https://tianjianluo33-sketch.github.io
       - key: PORTRAIT_DAILY_CALLS
         value: 24
+      # Configure shared storage and monetary limits in the dashboard.
+      # Do not put credentials or deployment-specific prices in this file.
