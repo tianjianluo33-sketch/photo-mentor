@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -17,6 +17,14 @@ import { manualTarget, presets } from "./poses/plan";
 import { PoseDemo } from "./poses/PoseDemo";
 import { ModelEntry, ModelStrip } from "./poses/ModelScreen";
 import type { ModelGuide } from "./poses/useModelGuide";
+import {
+  FrameEntry,
+  FrameDeck,
+  TargetBox,
+  cropStyle,
+} from "./framing/BetterFrame";
+import { device } from "./framing/controls";
+import { useFraming, framedJPEG } from "./framing/useFraming";
 
 export type Lens = "environment" | "user";
 export type CameraMode = "creative" | "quick" | "follow";
@@ -93,6 +101,36 @@ export function CameraView({
   useEffect(() => model.reflect(adjust.mirror), [adjust.mirror]);
   const step = manualStep ?? (target ? 1 : 0);
   const actualLens = useRef<Lens>(lens);
+  const stream = ready
+    ? (video.current?.srcObject as MediaStream | null)
+    : null;
+  const track = stream?.getVideoTracks()[0];
+  const framing = useFraming(
+    video,
+    track,
+    actualLens.current === "user",
+    ratio,
+  );
+  const [enhanced, requestZoom] = useState(false);
+  const resumeFraming = useRef(false);
+  const zoomReady = useMemo(
+    () => track && !!device(track).ranges.zoom,
+    [track],
+  );
+  const canRequestZoom = useMemo(
+    () =>
+      !!(
+        navigator.mediaDevices?.getSupportedConstraints?.() as
+          { zoom?: boolean } | undefined
+      )?.zoom,
+    [],
+  );
+  useEffect(() => {
+    if (!track || !resumeFraming.current) return;
+    resumeFraming.current = false;
+    framing.setOpen(true);
+  }, [track]);
+  const locked = busy || !!framing.busy || framing.picking;
   const sharing = useRef(false);
   sharing.current = model.sharing;
   const [suspended, suspend] = useState(false);
@@ -135,14 +173,25 @@ export function CameraView({
     async function open() {
       try {
         if (!navigator.mediaDevices?.getUserMedia) throw Error();
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: { ideal: lens },
-            width: { ideal: 1920 },
-            height: { ideal: 1440 },
-          },
-        });
+        const constraints = {
+          facingMode: { ideal: lens },
+          width: { ideal: 1920 },
+          height: { ideal: 1440 },
+        };
+        // Some browsers only expose the zoom range on a track explicitly
+        // opened for that permission. Never request it on ordinary capture.
+        const openStream = (zoom: boolean) =>
+          navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { ...constraints, ...(zoom ? { zoom: true } : {}) },
+          });
+        try {
+          stream = await openStream(enhanced);
+        } catch (e) {
+          if (disposed) return;
+          if (!enhanced) throw e;
+          stream = await openStream(false);
+        }
         if (disposed) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -171,7 +220,7 @@ export function CameraView({
       document.removeEventListener("visibilitychange", pause);
       release();
     };
-  }, [lens, suspended]);
+  }, [lens, suspended, enhanced]);
   const lines = guide && [
     guide.plan.camera,
     guide.plan.pose,
@@ -190,7 +239,7 @@ export function CameraView({
         </button>
         <strong>
           {guide?.name ?? (mode === "creative" ? "创意拍摄" : "快速拍照")}
-          {showing && (
+          {showing && !framing.open && (
             <small className="cameraPoseHint">单指移动 · 双指缩放</small>
           )}
         </strong>
@@ -212,6 +261,7 @@ export function CameraView({
           }}
         >
           <video
+            style={cropStyle(framing.crop)}
             ref={video}
             muted
             playsInline
@@ -223,7 +273,7 @@ export function CameraView({
             }}
           />
           {ready && grid && <span className="rules" />}
-          {ready && showing && (
+          {ready && showing && !framing.open && (
             <CameraPose
               target={target}
               ratio={ratio}
@@ -231,18 +281,23 @@ export function CameraView({
               change={change}
             />
           )}
-          {ready && ref && (overlay === "轮廓" || overlay === "叠图") && (
-            <img
-              className={"ghost " + (overlay === "叠图" ? "faint" : "")}
-              crossOrigin="anonymous"
-              referrerPolicy="no-referrer"
-              src={overlay === "轮廓" ? ref.outline : ref.src}
-              alt="参考辅助线"
-            />
-          )}
+          {ready &&
+            !framing.open &&
+            ref &&
+            (overlay === "轮廓" || overlay === "叠图") && (
+              <img
+                className={"ghost " + (overlay === "叠图" ? "faint" : "")}
+                crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
+                src={overlay === "轮廓" ? ref.outline : ref.src}
+                alt="参考辅助线"
+              />
+            )}
+          {ready && framing.open && <TargetBox f={framing} />}
         </div>
         {!ready && <p role="status">正在连接相机…</p>}
-        {showing && (
+        {ready && <FrameEntry f={framing} />}
+        {showing && !framing.open && (
           <ModelEntry
             onOpen={() => showInstructions(true)}
             target={target}
@@ -253,7 +308,7 @@ export function CameraView({
       </div>
       <div className="cameraDeck">
         {error && <small role="alert">{error}</small>}
-        {picking && (
+        {picking && !framing.open && (
           <div className="cameraPresets" aria-label="选择示范姿势">
             {presets.map(([label], i) => (
               <button
@@ -272,8 +327,23 @@ export function CameraView({
             ))}
           </div>
         )}
-        {showing && <PoseControls value={adjust} change={change} />}
-        {guide && !instructions ? null : showing && model.frame ? (
+        {showing && !framing.open && (
+          <PoseControls value={adjust} change={change} />
+        )}
+        {framing.open ? (
+          <FrameDeck
+            f={framing}
+            zoomDenied={enhanced && !zoomReady}
+            requestZoom={
+              !enhanced && canRequestZoom && zoomReady === false
+                ? () => {
+                    resumeFraming.current = true;
+                    requestZoom(true);
+                  }
+                : undefined
+            }
+          />
+        ) : guide && !instructions ? null : showing && model.frame ? (
           <ModelStrip guide={model} />
         ) : guide && lines ? (
           <div
@@ -311,21 +381,46 @@ export function CameraView({
         <div className="cameraBar">
           <button
             className="glass"
-            aria-label={guide ? "跟拍步骤" : "从相册选择"}
-            aria-pressed={guide ? instructions : undefined}
-            disabled={busy}
-            onClick={guide ? () => showInstructions(!instructions) : onAlbum}
+            aria-label={
+              framing.open
+                ? framing.applied
+                  ? "保留调整并返回取景"
+                  : "返回普通取景"
+                : guide
+                  ? "跟拍步骤"
+                  : "从相册选择"
+            }
+            aria-pressed={guide && !framing.open ? instructions : undefined}
+            disabled={busy || !!framing.busy}
+            onClick={
+              framing.open
+                ? framing.collapse
+                : guide
+                  ? () => showInstructions(!instructions)
+                  : onAlbum
+            }
           >
-            {guide ? <BookOpen size={21} /> : <Images size={21} />}
+            {framing.open ? (
+              <ChevronLeft size={21} />
+            ) : guide ? (
+              <BookOpen size={21} />
+            ) : (
+              <Images size={21} />
+            )}
           </button>
           <button
             className="shutter"
             aria-label={mode === "creative" ? "拍下现场" : "按快门"}
-            disabled={!ready || busy}
+            disabled={!ready || locked}
             onClick={() => {
               try {
-                // The only read of video pixels happens inside this shutter event.
-                onShutter(stillJPEG(video.current!), actualLens.current);
+                // Only an explicit shutter or test shot reads camera pixels.
+                onShutter(
+                  framing.crop.size === 1
+                    ? stillJPEG(video.current!)
+                    : framedJPEG(video.current!, framing.crop),
+                  actualLens.current,
+                );
               } catch {
                 note("未能拍照，请等画面稳定后再试。");
               }
@@ -335,14 +430,23 @@ export function CameraView({
           </button>
           <button
             className="glass"
-            disabled={busy}
+            disabled={locked}
             aria-label="切换镜头"
-            onClick={() => flip(lens === "user" ? "environment" : "user")}
+            onClick={() => {
+              requestZoom(false);
+              flip(lens === "user" ? "environment" : "user");
+            }}
           >
             <SwitchCamera />
           </button>
         </div>
-        {mode !== "follow" ? (
+        {framing.open ? (
+          <div className="bfFoot">
+            {framing.applied
+              ? "左下角返回可保留调整 · 点 × 复原"
+              : "按下方快门正式拍摄"}
+          </div>
+        ) : mode !== "follow" ? (
           <div className="cameraModes">
             <button
               aria-pressed={mode === "quick"}
