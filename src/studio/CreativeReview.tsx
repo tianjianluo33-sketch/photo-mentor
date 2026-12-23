@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PoseDemo } from "./poses/PoseDemo";
+import { ClaudeIdeas } from "./Claude";
 import { planTarget } from "./poses/plan";
 import {
   Camera,
@@ -131,6 +132,7 @@ export function CreativeReview({
     shot.demo ? lesson : null,
   );
   const [selected, select] = useState(0);
+  const [claude, enableClaude] = useState(false);
   const [focus, choose] = useState<Focus>("自动");
   const [busy, setBusy] = useState<"analysis" | number | null>(null);
   const [error, alert] = useState("");
@@ -187,6 +189,7 @@ export function CreativeReview({
       );
       if (task.signal.aborted) return;
       ticket.current = result.ticket;
+      enableClaude(result.claudeAvailable);
       save({});
       select(0);
       setAnalysis(result.analysis);
@@ -426,6 +429,7 @@ export function CreativeReview({
         <WebPhotos
           key={ticket.current}
           ticket={ticket.current}
+          claude={claude}
           original={shot.src}
           scene={demo ? undefined : analysis}
           selected={selected}
@@ -474,6 +478,13 @@ export function CreativeReview({
               </div>
             ))}
           </dl>
+          {claude && (
+            <ClaudeIdeas
+              key={ticket.current}
+              ticket={ticket.current}
+              selected={selected}
+            />
+          )}
           {error && <p role="alert">{error}</p>}
           {src && (
             <figure className="aiReference">

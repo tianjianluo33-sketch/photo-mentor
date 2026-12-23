@@ -4,6 +4,25 @@
 
 部署时前后端需同时更新。生产前端使用 `VITE_PORTRAIT_API_ORIGIN` 指向后端 HTTPS 根地址，GitHub Pages 工作流从仓库变量 `PORTRAIT_API_ORIGIN` 读取。后端 `PORTRAIT_ORIGINS` 应包含前端来源。密钥只放在后端。`GET /api/portrait/status` 显示是否设置密钥，并返回默认模型标识。其他自定义值显示为 `custom`。此接口不调用模型。
 
+## 启用可选的 Claude 接口
+
+线上手机站使用 Render 的 `frame-portrait-api`。在服务的 Environment 里添加 `ANTHROPIC_API_KEY`，保存并部署即可。无需改 GitHub Pages、填写前端变量或重新提交代码。本机调试时在项目根目录被 Git 忽略的 `.env` 中填同名变量，再重启 `npm run api`。本机配置与线上配置相互独立。不要把密钥写进 `.env.example`、`VITE_*` 或仓库。
+
+访问 [Claude 状态](https://frame-portrait-api.onrender.com/api/portrait/claude/status) 可核对是否配置。这个 GET 请求不调用 Anthropic。`configured` 为 true 仅表示服务端已读到非空密钥。要确认权限和额度，可在「拍摄伙伴」看到 Claude 后主动发送一句拍摄问题，该步骤会使用 API 额度。清空或删除密钥并重新部署即可关闭。
+
+服务端通过 [Messages API](https://platform.claude.com/docs/en/api/messages/create) 发送文字。前端的 `POST /api/portrait/claude` 支持这些任务。
+
+| task | 默认模型 | 发送给 Claude 的内容 |
+| --- | --- | --- |
+| `chat` | Claude Opus 5.6 | 当前问题与本次对话最多两轮文字 |
+| `profile` | Claude Opus 5.6 | 用户类型、常拍题材、喜欢的风格和最多 15 次近期选择的分类计数 |
+| `rank` | Claude Opus 5.6 | GPT 初选的候选编号、分数、拍法标题、提示和风格摘要 |
+| `creative`、`review` | Claude Fable 5.2 | 当前拍摄方案、场景描述、光线、是否自拍、题材和偏好风格 |
+
+可用 `ANTHROPIC_OPUS_MODEL` 和 `ANTHROPIC_FABLE_MODEL` 覆盖默认模型。配置后新对话优先使用 Claude，切换服务商会清空对话。旧版客户端的 `/chat` 继续使用 OpenAI。每项操作都需要用户主动点击，按一次模型调用计入现有限额。Claude 失败不会自动重试或向其他服务商转发。排序和创意建议使用当前分析会话，重新分析后需要重新选择。
+
+Claude 不接收原片、缩略图、单条历史记录或本地文件。现场描述可能包含画面中的信息，处理前请注意 [Anthropic 的数据保留说明](https://platform.claude.com/docs/en/models/opus-5-6/overview)。偏好仍保存在本机，未新增云端长期记忆库。
+
 ## 最短体验流程
 
 1. 在「创意拍摄」拍一张现场照，或从相册选择照片。取景页只显示原始预览和可选九宫格，按下快门时才读取一帧，拍完即释放相机。
@@ -32,7 +51,7 @@
 - `POST /api/portrait/reference` 接收分析票据和方案序号。每个方案最多成功生成一次，首次失败可重试一次。视觉和图像请求均会使用模型额度，共用原服务限额。原站人像流程继续使用 `/api/portrait/plan`。
 - [Openverse](https://openverse.org/) 和 [Wikimedia Commons](https://commons.wikimedia.org/) 只接收检索词和分类名。形似的知名公共地标仅作搜索线索，不能用于确认拍摄地。手动关键词搜索和教学示例不做原片比对。图库可能限流，视觉匹配也可能出错，使用图片前应核对作者和许可。Openverse 未认证或背书本项目。
 - 浏览器的 `frame.studio.v1` 只存偏好、配色和学习记录，不存照片、对话或位置。启用学习时，保存成片会更新最近 15 次风格记录。可以停用或重置。单文件版的拍摄伙伴使用本机提示库。
-- `POST /api/portrait/chat` 仅在用户点击发送后接收本次问题和最多两轮历史文字。每次发送占用一次额度，服务端不保存对话，向 OpenAI 请求时使用 `store: false`。关闭对话页会清空前端的对话内容。
+- `POST /api/portrait/chat` 是 OpenAI 的文字对话入口，仅在用户点击发送后接收本次问题和最多两轮历史文字。每次发送占用一次额度，服务端不保存对话，向 OpenAI 请求时使用 `store: false`。关闭对话页会清空前端的对话内容。
 - 天气与光线的太阳位置在本地计算。联网搜索城市及预报时会把城市名或坐标发给 [Open-Meteo](https://open-meteo.com/)。方位图不包含实况雷达、地形遮挡或光污染实测数据。
 
 ## 单文件与验证

@@ -1,4 +1,5 @@
 import { isPortraitPlan, type PortraitPlan } from "./portrait";
+import { looks, type Profile } from "./studio/vision";
 import {
   isMatchList,
   isSceneAnalysis,
@@ -75,15 +76,76 @@ async function request(path: string, data: unknown, signal: AbortSignal) {
   return result;
 }
 
-export async function requestCoach(messages: string[], signal: AbortSignal) {
-  const data = await request("/chat", { messages }, signal);
+export async function claudeReady(signal: AbortSignal) {
+  if (!portraitEndpoint) return false;
+  const res = await fetch(portraitEndpoint + "/claude/status", {
+    signal,
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+  });
+  return res.ok && (await res.json())?.configured === true;
+}
+
+function readReply(data: { reply?: unknown } | null) {
   if (
     typeof data?.reply !== "string" ||
     !data.reply.trim() ||
     data.reply.length > 900
   )
     throw new Error("未收到拍摄建议，请重试。");
-  return data.reply as string;
+  return data.reply;
+}
+
+export async function requestCoach(
+  messages: string[],
+  signal: AbortSignal,
+  claude = false,
+) {
+  return readReply(
+    await (claude
+      ? request("/claude", { task: "chat", messages }, signal)
+      : request("/chat", { messages }, signal)),
+  );
+}
+
+export async function requestTasteTip(p: Profile, signal: AbortSignal) {
+  const profile = {
+    group: p.group,
+    subject: p.subject,
+    likes: p.likes,
+    counts: looks.map((look) =>
+      p.remember ? p.history.filter((x) => x === look).length : 0,
+    ),
+  };
+  return readReply(
+    await request("/claude", { task: "profile", profile }, signal),
+  );
+}
+
+export async function requestCreativeTip(
+  ticket: string,
+  idea: number,
+  task: "creative" | "review",
+  signal: AbortSignal,
+) {
+  return readReply(await request("/claude", { task, ticket, idea }, signal));
+}
+
+export async function requestTasteOrder(
+  ticket: string,
+  ids: number[],
+  signal: AbortSignal,
+): Promise<number[]> {
+  const order = (await request("/claude", { task: "rank", ticket }, signal))
+    ?.order;
+  if (
+    !Array.isArray(order) ||
+    order.length !== ids.length ||
+    !ids.every((id) => order.includes(id))
+  )
+    throw new Error("排序未完成，已保留原有顺序。");
+  return order;
 }
 
 export async function requestScene(
@@ -94,7 +156,11 @@ export async function requestScene(
   const data = await request("/scene", { photo, context }, signal);
   if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
     throw new Error("现场分析不完整，请重试。");
-  return { analysis: data.analysis, ticket: data.ticket as string };
+  return {
+    analysis: data.analysis,
+    ticket: data.ticket as string,
+    claudeAvailable: data.claudeAvailable === true,
+  };
 }
 
 export async function requestMatches(

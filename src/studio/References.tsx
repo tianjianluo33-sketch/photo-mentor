@@ -5,6 +5,7 @@ import { searchPhotos, type Result } from "./search";
 import { similarPhotos, type RankedPhoto } from "./similar";
 import type { SceneAnalysis } from "./scene";
 import { stillJPEG } from "./CameraView";
+import { ClaudeRank } from "./Claude";
 
 export type Reference = {
   src: string;
@@ -123,6 +124,7 @@ export function WebPhotos({
   scene,
   original,
   ticket = "",
+  claude = false,
   selected = 0,
 }: {
   subject: Subject;
@@ -132,6 +134,7 @@ export function WebPhotos({
   scene?: SceneAnalysis;
   original?: string;
   ticket?: string;
+  claude?: boolean;
   selected?: number;
 }) {
   const [q, query] = useState(autoQuery);
@@ -147,6 +150,8 @@ export function WebPhotos({
   const [expanded, expand] = useState(!autoQuery);
   const [current, preview] = useState<Result | null>(null);
   const [ranked, setRanked] = useState<RankedPhoto[]>([]);
+  const [order, setOrder] = useState<number[]>([]);
+  const [byTaste, sortByTaste] = useState(false);
   const [progress, report] = useState("正在按原片找实拍…");
   const [repeat, compareAgain] = useState(0);
   const [canRetry, allowRetry] = useState(false);
@@ -163,6 +168,8 @@ export function WebPhotos({
       .then((items) => {
         if (signal.aborted) return;
         setRanked(items);
+        setOrder([]);
+        sortByTaste(false);
         report(
           items.length
             ? ""
@@ -213,12 +220,13 @@ export function WebPhotos({
   // Prioritize visual resemblance. Break ties using the chosen shooting plan.
   const items = suggested
     ? [...ranked]
-        .sort(
-          (a, b) =>
-            b.match.score - a.match.score ||
-            Number(b.match.idea === selected) -
-              Number(a.match.idea === selected) ||
-            a.distance - b.distance,
+        .sort((a, b) =>
+          byTaste
+            ? order.indexOf(a.match.number) - order.indexOf(b.match.number)
+            : b.match.score - a.match.score ||
+              Number(b.match.idea === selected) -
+                Number(a.match.idea === selected) ||
+              a.distance - b.distance,
         )
         .slice(0, 5)
     : results;
@@ -252,6 +260,23 @@ export function WebPhotos({
           </button>
         )}
       </div>
+      {claude &&
+        suggested &&
+        ranked.length > 1 &&
+        (order.length > 0 ? (
+          <button className="link" onClick={() => sortByTaste(!byTaste)}>
+            {byTaste ? "已按偏好排序 · 恢复相似度排序" : "再次按偏好排序"}
+          </button>
+        ) : (
+          <ClaudeRank
+            ticket={ticket}
+            ids={ranked.map((x) => x.match.number)}
+            onOrder={(ids) => {
+              setOrder(ids);
+              sortByTaste(true);
+            }}
+          />
+        ))}
       {visual && !suggested && (
         <button
           className="link"

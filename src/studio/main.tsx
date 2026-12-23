@@ -10,7 +10,12 @@ import {
   Check,
 } from "lucide-react";
 import { Taking, type Entry } from "./Taking";
-import { portraitEndpoint, requestCoach } from "../portraitClient";
+import {
+  claudeReady,
+  portraitEndpoint,
+  requestCoach,
+  requestTasteTip,
+} from "../portraitClient";
 import { Buddy } from "./buddy";
 import { Weather } from "./Weather";
 import { cities } from "./sky";
@@ -125,12 +130,30 @@ function assistantTip(p: Profile) {
 }
 function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
   const [lines, set] = useState<string[]>([]);
+  const [available, offerClaude] = useState(false);
+  const [provider, choose] = useState<"openai" | "claude" | null>(null);
+  const claude = provider ? provider === "claude" : available;
+  const hasTaste =
+    p.ready || p.likes.length > 0 || (p.remember && p.history.length > 0);
   const [msg, type] = useState("");
   const [sending, showQuestion] = useState("");
   const [error, report] = useState("");
   const pending = useRef<AbortController | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    const check = new AbortController();
+    claudeReady(check.signal)
+      .then((ready) => {
+        if (!check.signal.aborted) offerClaude(ready);
+      })
+      .catch(() => {
+        /* An older or offline server still supports the original flow. */
+      });
+    return () => {
+      check.abort();
+      pending.current?.abort();
+    };
+  }, []);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [lines, sending]);
@@ -149,27 +172,32 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
                 ? assistantTip(p)
                 : "我现在能聊窗边光线、构图、表情和夜景。在创意拍摄中选一张现场照，还能分析机位、找参考图。";
   }
-  async function reply(q: string) {
+  async function reply(q: string, taste = false) {
     const s = q.trim();
     if (!s || pending.current) return;
-    type("");
+    if (!taste) type("");
     if (!portraitEndpoint) {
       set([...lines, s, localTip(s)].slice(-10));
       return;
     }
+    // Pin the recipient so that a late status response cannot transfer a conversation.
+    choose(claude ? "claude" : "openai");
     const controller = new AbortController();
     pending.current = controller;
     showQuestion(s);
     report("");
     try {
-      const answer = await requestCoach(
-        [...lines.slice(-4), s],
-        controller.signal,
-      );
+      const answer = taste
+        ? await requestTasteTip(p, controller.signal)
+        : await requestCoach(
+            [...lines.slice(-4), s],
+            controller.signal,
+            claude,
+          );
       if (!controller.signal.aborted) set([...lines, s, answer].slice(-10));
     } catch (err) {
       if (controller.signal.aborted) return;
-      type(s);
+      if (!taste) type(s);
       report(
         err instanceof TypeError
           ? "暂时连不上拍摄伙伴，请检查网络后重试。"
@@ -200,6 +228,23 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
         )}
       </div>
       {error && <small role="alert">{error}</small>}
+      {available && (
+        <div className="row between">
+          <strong>{claude ? "Claude" : "OpenAI"}</strong>
+          <button
+            className="link"
+            disabled={!!sending}
+            onClick={() => {
+              set([]);
+              report("");
+              choose(claude ? "openai" : "claude");
+            }}
+          >
+            {lines.length > 0 ? "清空对话并切换到 " : "切换到 "}
+            {claude ? "OpenAI" : "Claude"}
+          </button>
+        </div>
+      )}
       <div className="chips row">
         {["她不爱摆姿势", "背景很乱", "夜景拍糊了", "拍日落"].map((v) => (
           <button
@@ -211,9 +256,24 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
           </button>
         ))}
       </div>
+      {claude && hasTaste && (
+        <div>
+          <button
+            className="link"
+            disabled={!!sending}
+            onClick={() => reply("按我的偏好推荐拍法", true)}
+          >
+            按我的偏好推荐拍法
+          </button>
+          <small>
+            {" "}
+            · 仅点此项时向 Claude 发送用户类型、题材、喜欢的风格和近期风格次数。
+          </small>
+        </div>
+      )}
       <small id="talkNotice">
         {portraitEndpoint
-          ? "点击发送会把问题和最近两轮文字发给 OpenAI，消耗 AI 额度。不发送照片，离开此页清空对话。"
+          ? `点击发送会把问题和最近两轮文字发给 ${claude ? "Claude（Anthropic）" : "OpenAI"}，消耗 AI 额度。不发送照片，离开此页清空对话。`
           : "本机提示库 · 按关键词给建议，对话离开后清空。"}
       </small>
       <form

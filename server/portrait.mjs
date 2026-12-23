@@ -2,6 +2,12 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import {
+  askClaude,
+  claudeConfig,
+  profileSummary,
+  sceneBrief,
+} from "./claude.mjs";
+import {
   analyze,
   analyzeScene,
   askCoach,
@@ -42,6 +48,21 @@ async function readJson(req, limit) {
   }
 }
 
+function chatLines(messages) {
+  if (
+    !Array.isArray(messages) ||
+    ![1, 3, 5].includes(messages.length) ||
+    !messages.every(
+      (line, i) =>
+        typeof line === "string" &&
+        line.trim() &&
+        line.length <= (i % 2 ? 900 : 180),
+    )
+  )
+    throw fail(400, "请发送简短的拍摄问题，最多保留前两轮对话。");
+  return messages.map((line) => line.trim());
+}
+
 function validPhoto(photo) {
   if (
     typeof photo !== "string" ||
@@ -64,10 +85,12 @@ export function createPortraitServer({
   planProvider = analyze,
   sceneProvider = analyzeScene,
   chatProvider = askCoach,
+  claudeProvider = askClaude,
   matchProvider = matchPhotos,
   imageProvider = editPhoto,
   now = Date.now,
 } = {}) {
+  const claude = claudeConfig(env);
   const models = {
     vision: env.OPENAI_VISION_MODEL || astra,
     matches: env.OPENAI_MATCH_MODEL || astra,
@@ -145,6 +168,8 @@ export function createPortraitServer({
           .end();
         return;
       }
+      if (req.method === "GET" && path === base + "/claude/status")
+        return send(200, claude.status);
       if (req.method === "GET" && path === base + "/status") {
         if (!env.OPENAI_API_KEY) return send(200, { configured: false });
         // Never echo arbitrary environment values in a public response.
@@ -163,37 +188,61 @@ export function createPortraitServer({
           base + "/plan",
           base + "/scene",
           base + "/chat",
+          base + "/claude",
           base + "/matches",
           base + "/reference",
         ].includes(path)
       )
         throw fail(404, "找不到接口。");
-      const key = env.OPENAI_API_KEY;
-      if (!key) throw fail(503, "此站点尚未配置 AI 服务，可先手动找参考图。");
       const ip =
         (env.RENDER && typeof req.headers["x-forwarded-for"] === "string"
           ? req.headers["x-forwarded-for"].split(",").at(-1).trim()
           : req.socket.remoteAddress) || "local";
-      if (path === base + "/chat") {
+      if (path === base + "/claude") {
+        if (!claude.key) throw fail(503, "Claude 尚未启用。");
         const data = await readJson(req, 18_000);
-        const messages = data?.messages;
-        if (
-          !Array.isArray(messages) ||
-          ![1, 3, 5].includes(messages.length) ||
-          !messages.every(
-            (line, i) =>
-              typeof line === "string" &&
-              line.trim() &&
-              line.length <= (i % 2 ? 900 : 180),
-          )
-        )
-          throw fail(400, "请发送简短的拍摄问题，最多保留前两轮对话。");
+        const task = data?.task;
+        if (typeof task !== "string" || !Object.hasOwn(claude.models, task))
+          throw fail(400, "不支持这项摄影任务。");
+        let messages, brief;
+        if (task === "chat") messages = chatLines(data.messages);
+        else if (task === "profile") brief = profileSummary(data.profile);
+        else {
+          clean();
+          const entry = tickets.get(data.ticket);
+          if (!entry?.analysis || entry.expires <= now())
+            throw fail(410, "本次拍摄方案已过期，请重新分析。");
+          brief = sceneBrief(entry, task, data.idea);
+        }
+        reserve(ip);
+        try {
+          const result = await claudeProvider({
+            key: claude.key,
+            model: claude.models[task],
+            task,
+            messages,
+            brief,
+            signal: AbortSignal.any([
+              aborted.signal,
+              AbortSignal.timeout(90_000),
+            ]),
+          });
+          send(200, result);
+        } finally {
+          active--;
+        }
+        return;
+      }
+      const key = env.OPENAI_API_KEY;
+      if (!key) throw fail(503, "此站点尚未配置 AI 服务，可先手动找参考图。");
+      if (path === base + "/chat") {
+        const messages = chatLines((await readJson(req, 18_000))?.messages);
         reserve(ip);
         try {
           const reply = await chatProvider({
             key,
             model: models.chat,
-            messages: messages.map((line) => line.trim()),
+            messages,
             signal: AbortSignal.any([
               aborted.signal,
               AbortSignal.timeout(90_000),
@@ -240,6 +289,8 @@ export function createPortraitServer({
           const ticket = randomUUID();
           tickets.set(ticket, {
             analysis,
+            tastes: data.context.tastes,
+            source: data.context.source,
             photo: data.photo,
             orientation: data.context.orientation,
             expires: now() + 10 * minute,
@@ -247,7 +298,11 @@ export function createPortraitServer({
             matchAttempts: 0,
             busy: false,
           });
-          send(200, { analysis, ticket });
+          send(200, {
+            analysis,
+            ticket,
+            ...(claude.key && { claudeAvailable: true }),
+          });
         } finally {
           active--;
         }
@@ -328,6 +383,7 @@ export function createPortraitServer({
           });
           if (!isMatchList(matches, data.candidates.length))
             throw fail(502, "比对结果无效，请重试。");
+          if (claude.key) entry.matches = matches;
           send(200, { matches });
         } finally {
           active--;
