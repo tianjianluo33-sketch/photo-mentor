@@ -662,6 +662,8 @@ button.start {
   overflow: auto;
 }
 .talk p {
+  white-space: pre-wrap;
+  flex-shrink: 0;
   align-self: flex-end;
   border-radius: 18px 18px 4px 18px;
   padding: 11px 16px;

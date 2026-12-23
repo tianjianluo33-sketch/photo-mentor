@@ -11,7 +11,7 @@ const result = await build({
   build: {
     write: false,
     // Preserve the local-only build even for the pose model and WASM runtimes.
-    assetsInlineLimit: 15 * 1024 * 1024,
+    assetsInlineLimit: 32 * 1024 * 1024,
     modulePreload: false,
     cssCodeSplit: false,
     rolldownOptions: {

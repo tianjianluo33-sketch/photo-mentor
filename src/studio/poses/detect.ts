@@ -3,7 +3,7 @@ import simdScript from "@mediapipe/tasks-vision/vision_wasm_internal.js?url";
 import simdWasm from "@mediapipe/tasks-vision/vision_wasm_internal.wasm?url";
 import plainScript from "@mediapipe/tasks-vision/vision_wasm_nosimd_internal.js?url";
 import plainWasm from "@mediapipe/tasks-vision/vision_wasm_nosimd_internal.wasm?url";
-import model from "./pose_landmarker_lite.task?url";
+import model from "./pose_landmarker_heavy.task?url";
 
 // Only the selected still image enters this detector. Share initialization, never photos.
 let pending: Promise<PoseLandmarker> | undefined;

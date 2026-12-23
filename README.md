@@ -43,7 +43,7 @@ npm run preview
 ## 连接人像 AI
 本地使用 Node 24，复制 `.env.example` 为 `.env`，在其中设置网站项目的 `OPENAI_API_KEY`。从两个终端分别运行 `npm run api` 和 `npm run dev`，开发服务器会把 `/api/portrait` 转发给本机的 8787 端口。访客直接从 `#/portrait` 使用。
 
-生产前端在 GitHub Pages。[按仓库 Blueprint 部署 Render 后端](https://render.com/deploy?repo=https://github.com/tianjianluo33-sketch/photo-mentor)，在 Render 的环境变量中填写项目密钥。模型默认使用 `gpt-5.4-mini` 和 `gpt-image-2.5-sunburst`，可用 `OPENAI_VISION_MODEL` 与 `OPENAI_IMAGE_MODEL` 覆盖。服务启动后，访问其 `/api/portrait/status` 可检查是否配置了密钥。实际模型权限和账单状态需通过生成验证。
+生产前端在 GitHub Pages。[按仓库 Blueprint 部署 Render 后端](https://render.com/deploy?repo=https://github.com/tianjianluo33-sketch/photo-mentor)，在 Render 的环境变量中填写项目密钥。分析、实拍匹配和摄影对话默认使用 `gpt-6.3-astra`，生图默认使用 `gpt-image-2.6-sunburst`。可分别设置 `OPENAI_VISION_MODEL`、`OPENAI_MATCH_MODEL`、`OPENAI_CHAT_MODEL` 和 `OPENAI_IMAGE_MODEL`。服务启动后，访问 `/api/portrait/status` 可检查是否设置了密钥及所选模型。实际模型权限和账单状态需通过生成验证。
 
 在 GitHub 仓库 Actions 的 **Variables** 添加 `PORTRAIT_API_ORIGIN`，值为 Render 分配的 HTTPS 服务根地址，然后重新运行 **Deploy GitHub Pages**。未配置服务地址时，页面支持本机选图和窗边示例，并显示配置状态。
 

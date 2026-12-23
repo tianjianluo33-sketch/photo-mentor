@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
 import { createPortraitServer } from "../server/portrait.mjs";
-import { analyze, editPhoto, ServiceError } from "../server/provider.mjs";
+import {
+  analyze,
+  askCoach,
+  editPhoto,
+  ServiceError,
+} from "../server/provider.mjs";
 import { isPortraitPlan } from "../src/portrait.ts";
 
 const urlOrigin = "https://photos.example";
@@ -77,6 +82,92 @@ test("routes keep origin, image validation and configured state separate", async
   });
   assert.equal((await offline("plan", input)).status, 503);
 });
+test("status exposes only known model IDs and chat shares the photo budget", async (t) => {
+  const model = "gpt-6.3-astra";
+  const messages = ["怎么拍夜景？", "先稳住手机。", "人走动怎么办？"];
+  const req = await fixture(t, {
+    env: {
+      OPENAI_API_KEY: "test-only",
+      PORTRAIT_ORIGINS: urlOrigin,
+      PORTRAIT_DAILY_CALLS: "1",
+    },
+    chatProvider: async (data) => {
+      assert.equal(data.model, model);
+      assert.deepEqual(data.messages, messages);
+      return "在人物停步时按下快门。";
+    },
+  });
+  assert.deepEqual(await (await req("status")).json(), {
+    configured: true,
+    models: {
+      vision: model,
+      matches: model,
+      chat: model,
+      image: "gpt-image-2.6-sunburst",
+    },
+  });
+  assert.equal(
+    (await req("chat", { messages }, "https://other.example")).status,
+    403,
+  );
+  for (const items of [
+    [],
+    [" "],
+    [1],
+    ["x".repeat(181)],
+    [{ role: "system" }],
+    ["x", "y"],
+    Array(7).fill("x"),
+  ]) {
+    assert.equal((await req("chat", { messages: items })).status, 400);
+  }
+  assert.deepEqual(await (await req("chat", { messages })).json(), {
+    reply: "在人物停步时按下快门。",
+  });
+  assert.equal((await req("plan", input)).status, 429);
+  const custom = await fixture(t, {
+    env: {
+      OPENAI_API_KEY: "private",
+      OPENAI_CHAT_MODEL: "private",
+      PORTRAIT_ORIGINS: urlOrigin,
+    },
+  });
+  const status = await (await custom("status")).json();
+  assert.equal(status.models.chat, "custom");
+  assert.ok(!JSON.stringify(status).includes("private"));
+});
+
+test("chat sends only bounded text turns, requests no response storage and rejects incomplete output", async (t) => {
+  let incomplete = false;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    const body = JSON.parse(opts.body);
+    assert.equal(body.model, "gpt-6.3-astra");
+    assert.equal(body.store, false);
+    assert.equal(body.reasoning.effort, "high");
+    assert.deepEqual(body.input, [
+      { role: "user", content: "逆光？" },
+      { role: "assistant", content: "先点脸。" },
+      { role: "user", content: "然后呢？" },
+    ]);
+    return Response.json({
+      status: incomplete ? "incomplete" : "completed",
+      output: [
+        { type: "reasoning" },
+        { content: [{ type: "output_text", text: "  稍微降低曝光。  " }] },
+      ],
+    });
+  });
+  const send = () =>
+    askCoach({
+      key: "fixture",
+      model: "gpt-6.3-astra",
+      messages: ["逆光？", "先点脸。", "然后呢？"],
+    });
+  assert.equal(await send(), "稍微降低曝光。");
+  incomplete = true;
+  await assert.rejects(send(), { status: 502 });
+});
 test("reference uses the original plan and photo, rejects replay and reserves quota", async (t) => {
   const req = await fixture(t, {
     env: {
@@ -150,6 +241,8 @@ test("OpenAI adapters send image input and strict schema, then multipart edit wi
       assert.equal(url, "https://api.openai.com/v1/responses");
       const body = JSON.parse(opts.body);
       assert.equal(body.input[0].content[1].image_url, scene);
+      assert.equal(body.input[0].content[1].detail, "high");
+      assert.equal(body.reasoning.effort, "high");
       assert.equal(body.store, false);
       assert.equal(body.text.format.strict, true);
       return Response.json({
@@ -168,6 +261,9 @@ test("OpenAI adapters send image input and strict schema, then multipart edit wi
     assert.equal(url, "https://api.openai.com/v1/images/edits");
     assert.equal(opts.body.get("image").type, "image/jpeg");
     assert.equal(opts.body.get("output_format"), "jpeg");
+    assert.equal(opts.body.get("model"), "gpt-image-2.6-sunburst");
+    assert.equal(opts.body.get("quality"), "high");
+    assert.equal(opts.body.get("complexity"), "high");
     assert.ok(opts.body.get("prompt").includes(plan.pose));
     return Response.json({ data: [{ b64_json: scene.split(",")[1] }] });
   });
@@ -182,7 +278,7 @@ test("OpenAI adapters send image input and strict schema, then multipart edit wi
   assert.equal(
     await editPhoto({
       key: "fixture",
-      imageModel: "fixture",
+      imageModel: "gpt-image-2.6-sunburst",
       photo: scene,
       plan: p,
     }),

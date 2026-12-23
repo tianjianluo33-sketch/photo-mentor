@@ -75,6 +75,17 @@ async function request(path: string, data: unknown, signal: AbortSignal) {
   return result;
 }
 
+export async function requestCoach(messages: string[], signal: AbortSignal) {
+  const data = await request("/chat", { messages }, signal);
+  if (
+    typeof data?.reply !== "string" ||
+    !data.reply.trim() ||
+    data.reply.length > 900
+  )
+    throw new Error("未收到拍摄建议，请重试。");
+  return data.reply as string;
+}
+
 export async function requestScene(
   photo: string,
   context: SceneContext,

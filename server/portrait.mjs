@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import {
   analyze,
   analyzeScene,
+  askCoach,
   matchPhotos,
   editPhoto,
   IncompleteSceneError,
@@ -16,6 +17,8 @@ import {
 } from "../src/studio/scene.ts";
 
 const base = "/api/portrait";
+const astra = "gpt-6.3-astra";
+const sunburst = "gpt-image-2.6-sunburst";
 const minute = 60_000;
 const day = 24 * 60 * minute;
 const fail = (status, message) => new ServiceError(status, message);
@@ -60,10 +63,17 @@ export function createPortraitServer({
   env = process.env,
   planProvider = analyze,
   sceneProvider = analyzeScene,
+  chatProvider = askCoach,
   matchProvider = matchPhotos,
   imageProvider = editPhoto,
   now = Date.now,
 } = {}) {
+  const models = {
+    vision: env.OPENAI_VISION_MODEL || astra,
+    matches: env.OPENAI_MATCH_MODEL || astra,
+    chat: env.OPENAI_CHAT_MODEL || astra,
+    image: env.OPENAI_IMAGE_MODEL || sunburst,
+  };
   const origins = new Set(
     (env.PORTRAIT_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173")
       .split(",")
@@ -135,13 +145,24 @@ export function createPortraitServer({
           .end();
         return;
       }
-      if (req.method === "GET" && path === base + "/status")
-        return send(200, { configured: Boolean(env.OPENAI_API_KEY) });
+      if (req.method === "GET" && path === base + "/status") {
+        if (!env.OPENAI_API_KEY) return send(200, { configured: false });
+        // Never echo arbitrary environment values in a public response.
+        const names = Object.entries(models).map(([task, id]) => [
+          task,
+          id === astra || id === sunburst ? id : "custom",
+        ]);
+        return send(200, {
+          configured: true,
+          models: Object.fromEntries(names),
+        });
+      }
       if (
         req.method !== "POST" ||
         ![
           base + "/plan",
           base + "/scene",
+          base + "/chat",
           base + "/matches",
           base + "/reference",
         ].includes(path)
@@ -153,6 +174,37 @@ export function createPortraitServer({
         (env.RENDER && typeof req.headers["x-forwarded-for"] === "string"
           ? req.headers["x-forwarded-for"].split(",").at(-1).trim()
           : req.socket.remoteAddress) || "local";
+      if (path === base + "/chat") {
+        const data = await readJson(req, 18_000);
+        const messages = data?.messages;
+        if (
+          !Array.isArray(messages) ||
+          ![1, 3, 5].includes(messages.length) ||
+          !messages.every(
+            (line, i) =>
+              typeof line === "string" &&
+              line.trim() &&
+              line.length <= (i % 2 ? 900 : 180),
+          )
+        )
+          throw fail(400, "请发送简短的拍摄问题，最多保留前两轮对话。");
+        reserve(ip);
+        try {
+          const reply = await chatProvider({
+            key,
+            model: models.chat,
+            messages: messages.map((line) => line.trim()),
+            signal: AbortSignal.any([
+              aborted.signal,
+              AbortSignal.timeout(90_000),
+            ]),
+          });
+          send(200, { reply });
+        } finally {
+          active--;
+        }
+        return;
+      }
       if (path === base + "/scene") {
         const data = await readJson(req, 2_550_000);
         if (!validPhoto(data?.photo) || !isSceneContext(data.context))
@@ -162,7 +214,7 @@ export function createPortraitServer({
         try {
           const input = {
             key,
-            visionModel: env.OPENAI_VISION_MODEL || "gpt-5.4-mini",
+            visionModel: models.vision,
             photo: data.photo,
             context: data.context,
             signal: AbortSignal.any([
@@ -214,7 +266,7 @@ export function createPortraitServer({
         try {
           const plan = await planProvider({
             key,
-            visionModel: env.OPENAI_VISION_MODEL || "gpt-5.4-mini",
+            visionModel: models.vision,
             photo: data.photo,
             device: data.device,
             equipment: data.equipment,
@@ -265,13 +317,13 @@ export function createPortraitServer({
         try {
           const matches = await matchProvider({
             key,
-            visionModel: env.OPENAI_MATCH_MODEL || "gpt-5.5",
+            visionModel: models.matches,
             photo: entry.photo,
             analysis: entry.analysis,
             candidates: data.candidates,
             signal: AbortSignal.any([
               aborted.signal,
-              AbortSignal.timeout(45_000),
+              AbortSignal.timeout(90_000),
             ]),
           });
           if (!isMatchList(matches, data.candidates.length))
@@ -302,7 +354,7 @@ export function createPortraitServer({
       try {
         const image = await imageProvider({
           key,
-          imageModel: env.OPENAI_IMAGE_MODEL || "gpt-image-2.5-sunburst",
+          imageModel: models.image,
           photo: entry.photo,
           plan: entry.analysis
             ? { ...entry.analysis.ideas[index], light: entry.analysis.light }

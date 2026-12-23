@@ -2,7 +2,7 @@
 
 项目保留原站，独立入口在 `studio.html`。本机使用 Node 24，按根目录 README 在服务端配置 `.env`。分别运行 `npm run api` 和 `npm run dev`，打开[本机拍摄页](http://127.0.0.1:5173/studio.html)。默认端口为 8787 和 5173。前端通过 Vite 代理发起分析。未配置后端地址的静态构建无法调用模型。
 
-部署时前后端需同时更新。生产前端使用 `VITE_PORTRAIT_API_ORIGIN` 指向后端 HTTPS 根地址，GitHub Pages 工作流从仓库变量 `PORTRAIT_API_ORIGIN` 读取。后端 `PORTRAIT_ORIGINS` 应包含前端来源。密钥只放在后端。`GET /api/portrait/status` 只确认是否设置了密钥。
+部署时前后端需同时更新。生产前端使用 `VITE_PORTRAIT_API_ORIGIN` 指向后端 HTTPS 根地址，GitHub Pages 工作流从仓库变量 `PORTRAIT_API_ORIGIN` 读取。后端 `PORTRAIT_ORIGINS` 应包含前端来源。密钥只放在后端。`GET /api/portrait/status` 显示是否设置密钥，并返回默认模型标识。其他自定义值显示为 `custom`。此接口不调用模型。
 
 ## 最短体验流程
 
@@ -15,21 +15,24 @@
 
 ## 火柴人带拍
 
-- 选中照片后，浏览器从已打开的大图生成临时副本，在本机提取一次人体关节。首次使用会加载模型和适用于当前设备的 WASM 运行库。关闭页面后，照片和关节坐标不会写入偏好记录。仍然只在按快门时读取相机画面。
+- 选中照片后，浏览器从已打开的大图生成临时副本，在本机提取一次人体关节。首次使用会加载约 31 MB 的模型和适用于当前设备的 WASM 运行库。关闭页面后，照片和关节坐标不会写入偏好记录。仍然只在按快门时读取相机画面。
 - 取景框按原图比例显示对位线，手腕用橙点标注。只展示一个主要人物。画面外的腿脚会省略，手腕可见但手肘略超出边缘时以虚线标出估计的部分。风景、严重遮挡或加载失败时可继续使用原图轮廓和半透明叠图。
 - 下方示范可左右旋转、上下调整视角、双指缩放，放大后支持分步、慢放与镜像。模型使用固定的成人肢体比例。深度、转身后的外观和从起始姿势到目标姿势的过程都是估计。旋转和镜像不移动取景框里的对位线。按书本按钮可收起示范。
 - 没有选用图片时，支持的单人人像方案可用同一次分析返回的站姿、手部位置和头部朝向生成 3D 示范。只有选定参考图才能按图上位置显示对位线。旧版方案没有动作数据时仍可查看文字指导。
 
-使用 [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) 的 [Lite 模型](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite)，文件为[原始 float16 版本 1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task)，SHA-256 为 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`。3D 演示使用 Three.js，许可见 [pose-license.txt](../public/pose-license.txt)。
+使用 [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) 的 [Heavy 模型](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Heavy)，文件为[原始 float16 版本 1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task)，SHA-256 为 `64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b`。3D 演示使用 Three.js，许可见 [pose-license.txt](../public/pose-license.txt)。
 
 ## 数据与服务
 
+场景分析、人像方案、实拍匹配和对话默认使用 `gpt-6.3-astra`，推理强度为 `high`。参考图使用 `gpt-image-2.6-sunburst`，画质和复杂度为 `high`。环境变量见根目录 `.env.example`。本地服务变更配置后需重启。所有模型请求共用每日次数和并发上限，切换到高画质可能增加费用和等待时间。
+
 - 相机照片最长边为 2160 像素，相册照片最长边为 1440 像素。AI 分析使用最长边 1280 像素的重新编码 JPEG，不附带原文件或 EXIF。请先获得被摄者同意。
 - `POST /api/portrait/scene` 将这张照片、镜头来源、横竖或方形画幅、拍摄重点、用户类型及最多两项风格偏好送给视觉模型。一次分析生成三套方案和原片的检索词。方案结构不完整或重复时最多自动补试一次，补试计入额度。前置人像单独约束手持自拍姿势。服务端在内存中暂存照片和结果约 10 分钟供比对和可选生图使用。
-- `POST /api/portrait/matches` 接收分析票据和最多 25 张去重后的候选缩略图。服务端取出该次原片，连同带序号的缩略图交给 OpenAI 做一次多图比对，默认使用 `gpt-5.5`，可用 `OPENAI_MATCH_MODEL` 配置。只返回候选编号、匹配分、适合的方案和提示，链接、作者和许可来自图库。正常比对计一次调用，失败时可手动再试一次。切换拍法不重复计费。
+- `POST /api/portrait/matches` 接收分析票据和最多 25 张去重后的候选缩略图。服务端取出该次原片，连同带序号的缩略图交给 OpenAI 做一次多图比对，默认使用 `gpt-6.3-astra`，可用 `OPENAI_MATCH_MODEL` 配置。只返回候选编号、匹配分、适合的方案和提示，链接、作者和许可来自图库。正常比对计一次调用，失败时可手动再试一次。切换拍法不重复计费。
 - `POST /api/portrait/reference` 接收分析票据和方案序号。每个方案最多成功生成一次，首次失败可重试一次。视觉和图像请求均会使用模型额度，共用原服务限额。原站人像流程继续使用 `/api/portrait/plan`。
 - [Openverse](https://openverse.org/) 和 [Wikimedia Commons](https://commons.wikimedia.org/) 只接收检索词和分类名。形似的知名公共地标仅作搜索线索，不能用于确认拍摄地。手动关键词搜索和教学示例不做原片比对。图库可能限流，视觉匹配也可能出错，使用图片前应核对作者和许可。Openverse 未认证或背书本项目。
-- 浏览器的 `frame.studio.v1` 只存偏好、配色和学习记录，不存照片、对话或位置。启用学习时，保存成片会更新最近 15 次风格记录。可以停用或重置。拍摄伙伴的日常对话使用本机提示库。
+- 浏览器的 `frame.studio.v1` 只存偏好、配色和学习记录，不存照片、对话或位置。启用学习时，保存成片会更新最近 15 次风格记录。可以停用或重置。单文件版的拍摄伙伴使用本机提示库。
+- `POST /api/portrait/chat` 仅在用户点击发送后接收本次问题和最多两轮历史文字。每次发送占用一次额度，服务端不保存对话，向 OpenAI 请求时使用 `store: false`。关闭对话页会清空前端的对话内容。
 - 天气与光线的太阳位置在本地计算。联网搜索城市及预报时会把城市名或坐标发给 [Open-Meteo](https://open-meteo.com/)。方位图不包含实况雷达、地形遮挡或光污染实测数据。
 
 ## 单文件与验证

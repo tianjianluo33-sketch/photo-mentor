@@ -1,6 +1,6 @@
-MediaPipe Tasks Vision 0.10.35 and MediaPipe Pose Landmarker Lite (float16, version 1)
+MediaPipe Tasks Vision 0.10.35 and MediaPipe Pose Landmarker Heavy (float16, version 1)
 https://github.com/google-ai-edge/mediapipe
-https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task
 Apache License, Version 2.0
 
                                  Apache License

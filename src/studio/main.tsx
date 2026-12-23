@@ -10,6 +10,7 @@ import {
   Check,
 } from "lucide-react";
 import { Taking, type Entry } from "./Taking";
+import { portraitEndpoint, requestCoach } from "../portraitClient";
 import { Buddy } from "./buddy";
 import { Weather } from "./Weather";
 import { cities } from "./sky";
@@ -125,14 +126,16 @@ function assistantTip(p: Profile) {
 function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
   const [lines, set] = useState<string[]>([]);
   const [msg, type] = useState("");
+  const [sending, showQuestion] = useState("");
+  const [error, report] = useState("");
+  const pending = useRef<AbortController | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [lines]);
-  function reply(q: string) {
-    const s = q.trim();
-    if (!s) return;
-    const r = /自然|表情|摆|动作|紧张|笑/.test(s)
+  }, [lines, sending]);
+  function localTip(s: string) {
+    return /自然|表情|摆|动作|紧张|笑/.test(s)
       ? "让她朝你走两步，低头理一下袖口，再抬眼看你。别急着喊笑，抬眼那一下就挺好。"
       : /构图|树|背景|乱|路灯/.test(s)
         ? "先看头顶有没有东西来抢镜。你往旁边挪一点，等背景的线条离开头顶再拍。"
@@ -145,8 +148,39 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
               : /滤镜|喜欢|偏好|风格/.test(s)
                 ? assistantTip(p)
                 : "我现在能聊窗边光线、构图、表情和夜景。在创意拍摄中选一张现场照，还能分析机位、找参考图。";
-    set([...lines, s, r].slice(-10));
+  }
+  async function reply(q: string) {
+    const s = q.trim();
+    if (!s || pending.current) return;
     type("");
+    if (!portraitEndpoint) {
+      set([...lines, s, localTip(s)].slice(-10));
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    showQuestion(s);
+    report("");
+    try {
+      const answer = await requestCoach(
+        [...lines.slice(-4), s],
+        controller.signal,
+      );
+      if (!controller.signal.aborted) set([...lines, s, answer].slice(-10));
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      type(s);
+      report(
+        err instanceof TypeError
+          ? "暂时连不上拍摄伙伴，请检查网络后重试。"
+          : err instanceof Error
+            ? err.message
+            : "暂时无法回复，请重试。",
+      );
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) showQuestion("");
+    }
   }
   return (
     <div className="stack">
@@ -158,14 +192,30 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
         {lines.map((s, i) => (
           <p key={i}>{s}</p>
         ))}
+        {sending && (
+          <>
+            <p>{sending}</p>
+            <p role="status">正在想拍法…</p>
+          </>
+        )}
       </div>
+      {error && <small role="alert">{error}</small>}
       <div className="chips row">
         {["她不爱摆姿势", "背景很乱", "夜景拍糊了", "拍日落"].map((v) => (
-          <button key={v} onClick={() => reply(v)}>
+          <button
+            key={v}
+            disabled={!!sending}
+            onClick={() => (portraitEndpoint ? type(v) : reply(v))}
+          >
             {v}
           </button>
         ))}
       </div>
+      <small id="talkNotice">
+        {portraitEndpoint
+          ? "点击发送会把问题和最近两轮文字发给 OpenAI，消耗 AI 额度。不发送照片，离开此页清空对话。"
+          : "本机提示库 · 按关键词给建议，对话离开后清空。"}
+      </small>
       <form
         className="row field"
         onSubmit={(e) => {
@@ -175,16 +225,17 @@ function Talk({ p, tone, goto }: { p: Profile; tone: Tone; goto: Nav }) {
       >
         <input
           aria-label="拍摄问题"
+          aria-describedby="talkNotice"
+          disabled={!!sending}
           placeholder="告诉我拍摄难题"
           value={msg}
           maxLength={180}
           onChange={(e) => type(e.target.value)}
         />
-        <button aria-label="发送" disabled={!msg.trim()}>
+        <button aria-label="发送" disabled={!!sending || !msg.trim()}>
           <Send size={18} />
         </button>
       </form>
-      <small>本机提示库 · 按关键词给建议，对话离开后清空。</small>
       <div className="row actions">
         <button className="soft" onClick={() => goto("weather")}>
           天气与光线

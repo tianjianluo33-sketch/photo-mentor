@@ -297,7 +297,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
     const timer = setTimeout(() => {
       update(undefined, "姿势加载超时，仍可使用轮廓和叠图。");
       controller.abort();
-    }, 30000);
+    }, 90_000);
     try {
       const { detectReference } = await import("./poses/detect");
       const detected = await detectReference(image, controller.signal);
@@ -518,7 +518,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
                 : guide.plan.camera + " " + guide.plan.pose}
             </p>
             {guide.detecting && (
-              <small role="status">正在本机识别参考图姿势…</small>
+              <small role="status">正在本机识别姿势，首次加载约 31 MB…</small>
             )}
             {guide.reason && <small role="status">{guide.reason}</small>}
             {guide.target && !camera && <PoseDemo target={guide.target} />}
