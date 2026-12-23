@@ -35,6 +35,8 @@ import {
 } from "./vision";
 import type { ShotSource } from "./scene";
 import type { Target } from "./poses/body";
+import { ModelPanel, ModelStrip } from "./poses/ModelScreen";
+import { useModelGuide, type ModelGuide } from "./poses/useModelGuide";
 import { planTarget } from "./poses/plan";
 import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
 
@@ -77,6 +79,7 @@ type Result = { src: string; source: ShotSource; guided: boolean };
 // Optional local edits are confined to a finished quick shot, never to the creative workflow.
 function Finished({
   result,
+  model,
   profile,
   save,
   again,
@@ -84,6 +87,7 @@ function Finished({
   exit,
 }: {
   result: Result;
+  model: ModelGuide;
   profile: Profile;
   save: (v: Look) => void;
   again: () => void;
@@ -123,6 +127,7 @@ function Finished({
         />
       </div>
       <section className="stack options">
+        {result.guided && model.frame && <ModelStrip guide={model} />}
         {!result.guided && img && (
           <>
             <div className="looks">
@@ -229,6 +234,7 @@ function GuidePreview({
   );
 }
 export function Taking({ how, profile, tone, update, exit }: Props) {
+  const model = useModelGuide();
   const [camera, open] = useState<CameraMode | null>(
     how === "creative" || how === "quick" ? how : null,
   );
@@ -259,6 +265,8 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }
   function start(mode: CameraMode) {
     cancel();
+    if (mode === "follow") model.retake();
+    else model.stop();
     finish(null);
     open(mode);
     if (mode !== "follow") {
@@ -269,6 +277,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }
   function back() {
     cancel();
+    model.stop();
     if (result) {
       if (result.guided) finish(null);
       else start("quick");
@@ -321,6 +330,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }
   function capture(src: string, source: ShotSource, mode: CameraMode) {
     cancel();
+    if (mode === "follow") model.captured(src);
     if (source !== "album") lens.current = source;
     open(null);
     finish(null);
@@ -385,6 +395,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   const ref = guide?.ref;
   return (
     <div className="capture">
+      <ModelPanel guide={model} />
       <input
         ref={file}
         hidden
@@ -401,6 +412,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       />
       {camera && (
         <CameraView
+          model={model}
           mode={camera}
           initialLens={lens.current}
           guide={camera === "follow" ? guide : undefined}
@@ -414,6 +426,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
             quickMode(mode === "quick");
           }}
           onClose={(error) => {
+            model.stop();
             if (!error && !guide) {
               exit();
               return;
@@ -494,6 +507,7 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
         )}
         {result ? (
           <Finished
+            model={model}
             result={result}
             profile={profile}
             save={save}

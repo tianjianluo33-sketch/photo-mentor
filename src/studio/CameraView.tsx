@@ -15,6 +15,8 @@ import { CameraPose, PoseControls } from "./poses/CameraPose";
 import { homePosition } from "./poses/layout";
 import { manualTarget, presets } from "./poses/plan";
 import { PoseDemo } from "./poses/PoseDemo";
+import { ModelEntry, ModelStrip } from "./poses/ModelScreen";
+import type { ModelGuide } from "./poses/useModelGuide";
 
 export type Lens = "environment" | "user";
 export type CameraMode = "creative" | "quick" | "follow";
@@ -39,6 +41,7 @@ export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
 }
 
 type Props = {
+  model: ModelGuide;
   mode: CameraMode;
   guide?: Guidance;
   initialLens: Lens;
@@ -52,6 +55,7 @@ type Props = {
 };
 
 export function CameraView({
+  model,
   mode,
   guide,
   initialLens,
@@ -75,15 +79,34 @@ export function CameraView({
   const close = useRef(onClose);
   close.current = onClose;
   const ref = guide?.ref;
-  const [adjust, change] = useState(homePosition);
-  const [manual, setManual] = useState<Target>();
+  const [adjust, change] = useState(() => ({
+    ...homePosition(),
+    mirror: model.session?.mirror ?? false,
+  }));
+  const [manual, setManual] = useState<Target | undefined>(
+    model.session?.target,
+  );
   const [picking, pick] = useState(false);
   const target = manual ?? guide?.target;
   const overlay = chosen ?? (target ? "火柴人" : ref ? "叠图" : "关闭");
   const showing = !!target && overlay === "火柴人";
+  useEffect(() => model.reflect(adjust.mirror), [adjust.mirror]);
   const step = manualStep ?? (target ? 1 : 0);
   const actualLens = useRef<Lens>(lens);
+  const sharing = useRef(false);
+  sharing.current = model.sharing;
+  const [suspended, suspend] = useState(false);
   useEffect(() => {
+    if (!suspended) return;
+    const resume = () => {
+      if (!document.hidden) suspend(false);
+    };
+    document.addEventListener("visibilitychange", resume);
+    resume();
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [suspended]);
+  useEffect(() => {
+    if (suspended) return;
     const v = video.current!;
     let stream: MediaStream | undefined;
     let disposed = false;
@@ -100,7 +123,14 @@ export function CameraView({
       close.current(message);
     }
     function pause() {
-      if (document.hidden) fail("相机已暂停。可以重新打开或从相册选图。");
+      if (!document.hidden) return;
+      // Sending a copied link may briefly take the photographer out of the
+      // browser. Release the camera, keeping the short-lived pairing intact.
+      if (sharing.current) {
+        release();
+        setReady(false);
+        suspend(true);
+      } else fail("相机已暂停。可以重新打开或从相册选图。");
     }
     async function open() {
       try {
@@ -141,7 +171,7 @@ export function CameraView({
       document.removeEventListener("visibilitychange", pause);
       release();
     };
-  }, [lens]);
+  }, [lens, suspended]);
   const lines = guide && [
     guide.plan.camera,
     guide.plan.pose,
@@ -212,6 +242,14 @@ export function CameraView({
           )}
         </div>
         {!ready && <p role="status">正在连接相机…</p>}
+        {showing && (
+          <ModelEntry
+            onOpen={() => showInstructions(true)}
+            target={target}
+            mirror={adjust.mirror}
+            guide={model}
+          />
+        )}
       </div>
       <div className="cameraDeck">
         {error && <small role="alert">{error}</small>}
@@ -235,7 +273,9 @@ export function CameraView({
           </div>
         )}
         {showing && <PoseControls value={adjust} change={change} />}
-        {guide && !instructions ? null : guide && lines ? (
+        {guide && !instructions ? null : showing && model.frame ? (
+          <ModelStrip guide={model} />
+        ) : guide && lines ? (
           <div
             className={"guideText" + (showing && step === 1 ? " hasActor" : "")}
           >
@@ -342,6 +382,7 @@ export function CameraView({
                 aria-pressed={overlay === o}
                 onClick={() => {
                   pick(false);
+                  model.stop();
                   setOverlay(o);
                 }}
               >

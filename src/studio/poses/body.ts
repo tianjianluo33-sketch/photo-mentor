@@ -1,3 +1,5 @@
+import type { Motion } from "./plan.ts";
+
 // L/R here are the subject's anatomical sides. Image coordinates are never
 // mirrored or rotated by the orbit controls of the separate 3D viewer.
 export type V = [number, number, number];
@@ -21,6 +23,7 @@ export type Joint =
 export type Body = Partial<Record<Joint, V>>;
 export type Target = {
   body: Body;
+  motion?: Motion;
   label?: "方案动作" | "参考图动作" | "手选姿势" | "AI 推测" | "自拍示意";
   framing?: { x: number; y: number; size: number };
   facing?: V;
@@ -42,7 +45,7 @@ export const length = (a: V) => Math.hypot(...a);
 export const unit = (v: V): V => scale(v, 1 / (length(v) || 1));
 // A high camera can make a level face appear to point down. Only call out
 // a tilt when the camera view and the subject's torso agree on its direction.
-function headTilt(body: Body, facing: V) {
+export function headTilt(body: Body, facing: V) {
   if (!body.neck || !body.hip)
     return Math.abs(facing[1]) > 0.65 ? facing[1] : 0;
   const up = unit(sub(body.neck, body.hip));
@@ -99,9 +102,13 @@ function arc(from: V, to: V, t: number): V {
   return add(scale(a, Math.cos(angle)), scale(unit(axis), Math.sin(angle)));
 }
 
-export function atStep(target: Target, time: number) {
-  const progress = (i: number) => {
-    const x = Math.max(0, Math.min(1, (time - i) / 0.86));
+export function atStep(
+  target: Target,
+  time: number,
+  armTimes?: { l: number; r: number },
+) {
+  const progress = (i: number, at = time) => {
+    const x = Math.max(0, Math.min(1, (at - i) / 0.86));
     return x * x * (3 - 2 * x);
   };
   const body: Body = { neck: [0, 0, 0] };
@@ -112,7 +119,12 @@ export function atStep(target: Target, time: number) {
     if (!origin || !a || !b) continue;
     const delta = sub(b, a);
     if (length(delta) < 1e-6) continue;
-    body[to] = add(origin, scale(arc(initial, delta, progress(step)), size));
+    const at =
+      step === 1 && armTimes ? armTimes[to.startsWith("l") ? "l" : "r"] : time;
+    body[to] = add(
+      origin,
+      scale(arc(initial, delta, progress(step, at)), size),
+    );
   }
   const facing = target.facing && arc([0, 0, 1], target.facing, progress(2));
   return { body, facing };

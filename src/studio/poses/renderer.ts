@@ -26,6 +26,8 @@ export type View = {
   pitch: number;
   zoom: number;
   mirror: boolean;
+  highlight?: Joint[];
+  armTimes?: { l: number; r: number };
 };
 const vec = (v: V) => new Vector3(...v);
 const vertical = new Vector3(0, 1, 0),
@@ -130,7 +132,9 @@ export function makeRenderer(
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       renderer.setSize(w, h, false);
     }
-    const { body, facing } = heightCm ? target : atStep(target, t);
+    const { body, facing } = heightCm
+      ? target
+      : atStep(target, t, view.armTimes);
     const base = night ? white : graphite;
     const extent = heightCm
       ? heightCm / 2
@@ -154,12 +158,14 @@ export function makeRenderer(
       const thickness = limb(to) * (heightCm ? 0.72 : 1);
       link.scale.set(thickness, v.length(), thickness);
       link.quaternion.setFromUnitVectors(vertical, v.normalize());
-      link.material = base;
+      link.material = view.highlight?.includes(to) ? hot : base;
       const ball = joints.get(to)!;
       ball.material = (
-        heightCm
-          ? to.endsWith("w")
-          : step === Math.min(2, Math.floor(t)) && to !== "head"
+        view.highlight
+          ? view.highlight.includes(to)
+          : heightCm
+            ? to.endsWith("w")
+            : step === Math.min(2, Math.floor(t)) && to !== "head"
       )
         ? hot
         : base;
@@ -214,7 +220,7 @@ function projected(
       }
       const s =
         Math.min(w / bounds.width, h / bounds.height) * 0.89 * view.zoom;
-      const { body } = atStep(target, t),
+      const { body } = atStep(target, t, view.armTimes),
         map: Body = {};
       for (const [id, p] of Object.entries(body)) {
         const v = vec(p);
@@ -228,11 +234,12 @@ function projected(
       }
       ctx.clearRect(0, 0, w, h);
       ctx.lineCap = "round";
-      ctx.strokeStyle = night ? "#faf3ec" : "#383c4a";
+      const base = night ? "#faf3ec" : "#383c4a";
       for (const [from, to, , , step] of bones) {
         const a = map[from],
           b = map[to];
         if (!a || !b) continue;
+        ctx.strokeStyle = view.highlight?.includes(to) ? "#fe8734" : base;
         ctx.lineWidth = s * limb(to) * 2;
         ctx.beginPath();
         ctx.moveTo(a[0], a[1]);
@@ -240,7 +247,9 @@ function projected(
         ctx.stroke();
         ctx.beginPath();
         ctx.fillStyle =
-          step === Math.min(2, Math.floor(t)) && to !== "head"
+          !view.highlight &&
+          step === Math.min(2, Math.floor(t)) &&
+          to !== "head"
             ? "#fe8734"
             : ctx.strokeStyle;
         ctx.arc(b[0], b[1], (to === "head" ? 10 : 4.5) * s, 0, Math.PI * 2);

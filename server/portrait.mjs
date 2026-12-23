@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { modelScreens } from "./modelScreens.mjs";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import {
@@ -108,10 +109,12 @@ export function createPortraitServer({
   if (!Number.isSafeInteger(parsedLimit) || parsedLimit < 1)
     throw new Error("PORTRAIT_DAILY_CALLS must be a positive integer");
   const tickets = new Map();
+  const screens = modelScreens(now, fail);
   const callers = new Map();
   const starts = [];
   let active = 0;
   function clean() {
+    screens.clean();
     const t = now();
     for (const [id, entry] of tickets)
       if (entry.expires <= t && !entry.busy) tickets.delete(id);
@@ -190,6 +193,7 @@ export function createPortraitServer({
           base + "/plan",
           base + "/scene",
           base + "/pose",
+          base + "/model-screen",
           base + "/chat",
           base + "/claude",
           base + "/matches",
@@ -201,6 +205,8 @@ export function createPortraitServer({
         (env.RENDER && typeof req.headers["x-forwarded-for"] === "string"
           ? req.headers["x-forwarded-for"].split(",").at(-1).trim()
           : req.socket.remoteAddress) || "local";
+      if (path === base + "/model-screen")
+        return send(200, screens.handle(await readJson(req, 2048), ip));
       if (path === base + "/claude") {
         if (!claude.key) throw fail(503, "Claude 尚未启用。");
         const data = await readJson(req, 18_000);

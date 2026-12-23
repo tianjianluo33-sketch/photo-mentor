@@ -10,6 +10,7 @@ import {
   Check,
 } from "lucide-react";
 import { Taking, type Entry } from "./Taking";
+import { ModelViewer } from "./poses/ModelScreen";
 import {
   claudeReady,
   portraitEndpoint,
@@ -561,4 +562,16 @@ function Studio() {
     </main>
   );
 }
-createRoot(document.getElementById("studio")!).render(<Studio />);
+const root = createRoot(document.getElementById("studio")!);
+function renderScreen() {
+  const viewerId = new URLSearchParams(location.hash.slice(1)).get("model");
+  root.render(
+    viewerId === null ? (
+      <Studio />
+    ) : (
+      <ModelViewer key={viewerId} id={viewerId} />
+    ),
+  );
+}
+window.addEventListener("hashchange", renderScreen);
+renderScreen();
