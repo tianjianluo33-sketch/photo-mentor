@@ -101,7 +101,7 @@ export function project(study: Study, from: CameraState, to: CameraState) {
   function point(p: Point) {
     let x = from.crop.x + p.x * from.crop.size - 0.5,
       y = from.crop.y + p.y * from.crop.size - 0.5;
-    if (active && a && b) {
+    if (active && a && b && a !== b) {
       const ray = a.forward.map(
         (v, i) => v + (a.right[i] * x * w - a.up[i] * y * h) / from.zoom,
       ) as V;
@@ -135,7 +135,7 @@ export function project(study: Study, from: CameraState, to: CameraState) {
   const centered = Math.max(Math.abs(dx), Math.abs(dy)) < 0.038;
   const turn: "left" | "right" | "up" | "down" | undefined = centered
     ? undefined
-    : Math.abs(dx) > Math.abs(dy)
+    : Math.abs(dx) > Math.abs(dy) + 0.005
       ? dx > 0
         ? "right"
         : "left"

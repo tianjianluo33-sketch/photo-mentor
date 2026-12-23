@@ -10,6 +10,7 @@ import {
   Check,
 } from "lucide-react";
 import { Taking, type Entry } from "./Taking";
+import { framingKey } from "./framing/live";
 import { ModelViewer } from "./poses/ModelScreen";
 import {
   claudeReady,
@@ -470,6 +471,7 @@ function Studio() {
   function clear() {
     try {
       localStorage.removeItem(key);
+      localStorage.removeItem(framingKey);
     } catch {
       warn("浏览器阻止清理存储，请检查权限。");
       return;

@@ -11,11 +11,14 @@ import {
   SlidersHorizontal,
   Undo2,
   X,
-  Camera,
   RotateCcw,
   Move,
   Sun,
   ZoomIn,
+  ChevronsUp,
+  ChevronsDown,
+  Aperture,
+  type LucideIcon,
 } from "lucide-react";
 import { bound, type Crop } from "./composition";
 import { hasChanges } from "./controls";
@@ -26,18 +29,6 @@ const pct = (v: number) => v * 100 + "%";
 const n = (v: number) => String(Number(v.toFixed(2)));
 const zoom = (v: number) => n(v) + "×";
 const ev = (v: number) => (v > 0 ? "+" : "") + n(v) + " EV";
-const turns = {
-  left: "向左转动手机",
-  right: "向右转动手机",
-  up: "向上抬一点",
-  down: "向下压一点",
-};
-const arrows = {
-  left: ArrowLeft,
-  right: ArrowRight,
-  up: ArrowUp,
-  down: ArrowDown,
-};
 
 export function cropStyle(c: Crop) {
   if (c.size === 1) return;
@@ -48,167 +39,157 @@ export function cropStyle(c: Crop) {
     top: pct(-c.y / c.size),
   };
 }
-export function FrameEntry({ f }: { f: Framing }) {
-  if (f.open) return null;
+
+export function FrameEntry({
+  f,
+  onToggle,
+}: {
+  f: Framing;
+  onToggle: () => void;
+}) {
   return (
-    <button className="bfEntry" onClick={() => f.setOpen(true)}>
-      {f.applied ? <Check size={17} /> : <Scan size={17} />}
-      {f.applied ? "已调整 · 取景" : "智能取景"}
+    <button
+      className="bfEntry"
+      role="switch"
+      aria-checked={f.enabled}
+      disabled={!!f.busy}
+      onClick={onToggle}
+    >
+      智能取景
+      <i aria-hidden="true" />
     </button>
   );
 }
 
 export function TargetBox({ f }: { f: Framing }) {
-  const { sample, aim, picking, busy } = f;
-  if (!sample || busy) return null;
-  if (picking)
-    return (
+  const { aim, preview, pin } = f;
+  const loading = preview.detector === "loading" && !pin;
+  const box = aim?.box;
+  const side = box ? Math.min(0.95, box.size) : 0;
+  const focus =
+    pin ??
+    (f.study?.kind === "person" || f.study?.kind === "detail"
+      ? aim?.focus
+      : undefined);
+  const horizontal = f.cue === "left" || f.cue === "right";
+  const vertical = f.cue === "up" || f.cue === "down";
+  const mark = aim && (horizontal ? aim.mid.x : aim.mid.y);
+  return (
+    <div className={"bfOverlay" + (f.ready ? " isReady" : "")}>
       <button
         className="bfPick"
-        aria-label="在测试照上指定主体"
+        aria-label="在取景画面点选主体"
+        disabled={!!f.busy}
         onClick={(e) => {
-          if (!e.detail) return;
           const r = e.currentTarget.getBoundingClientRect();
-          f.choose({
-            x: bound((e.clientX - r.left) / r.width, 0.01, 0.99),
-            y: bound((e.clientY - r.top) / r.height, 0.01, 0.99),
-          });
+          f.choose(
+            e.detail
+              ? {
+                  x: bound((e.clientX - r.left) / r.width, 0.01, 0.99),
+                  y: bound((e.clientY - r.top) / r.height, 0.01, 0.99),
+                }
+              : { x: 0.5, y: 0.5 },
+          );
         }}
-      >
-        <img src={sample.still} alt="本次测试照" />
-        <b>点一下要拍的主体</b>
-      </button>
-    );
-  if (!aim) return null;
-  const { box, focus, mid, aligned, turn } = aim;
-  const Arrow = turn && arrows[turn];
-  // Inset the edges by a few pixels so a full-frame confirmation remains visible.
-  const inset = box.size > 0.96 ? 0.013 : 0;
-  return (
-    <div
-      className={"bfOverlay" + (aligned ? " isReady" : "")}
-      aria-hidden="true"
-    >
-      <div
-        className="bfBox"
-        style={{
-          left: pct(box.x + inset),
-          top: pct(box.y + inset),
-          width: pct(box.size - inset * 2),
-          height: pct(box.size - inset * 2),
-        }}
-      >
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
-      <div className="bfTag">
-        {aligned ? <Check size={14} /> : <Scan size={14} />}Better Frame
-      </div>
-      {sample.study.kind !== "scene" && (
-        <span
-          style={{ left: pct(focus.x), top: pct(focus.y) }}
-          className="bfFocus"
-        />
+      />
+      {aim && box && !loading && !f.study?.lowDetail && (
+        <div
+          className="bfBox"
+          aria-hidden="true"
+          style={{
+            left: pct(bound(aim.mid.x - side / 2, 0.014, 1 - side - 0.014)),
+            top: pct(bound(aim.mid.y - side / 2, 0.014, 1 - side - 0.014)),
+            width: pct(side),
+            height: pct(side),
+          }}
+        >
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
       )}
-      {turn && (
-        <>
-          <span className="bfCross">+</span>
-          <span
-            className="bfPin"
-            style={{ left: pct(mid.x), top: pct(mid.y) }}
+      {!loading && (horizontal || vertical) && mark !== undefined && (
+        <span
+          className={"bfRuler" + (horizontal ? " horizontal" : "")}
+          aria-hidden="true"
+        >
+          <b />
+          <i
+            style={{
+              [horizontal ? "left" : "top"]: pct(
+                bound(0.5 + (mark - 0.5) * 2, 0.08, 0.92),
+              ),
+            }}
           />
-          {Arrow && (
-            <span className="bfArrow">
-              <Arrow size={22} strokeWidth={2.7} />
-              {turns[turn]}
-            </span>
-          )}
-        </>
+        </span>
+      )}
+      {focus && !loading && (pin || f.confirm) && (
+        <span
+          aria-hidden="true"
+          className="bfFocus"
+          style={{ left: pct(focus.x), top: pct(focus.y) }}
+        />
       )}
     </div>
   );
 }
 
-function instruction(f: Framing) {
-  const { sample, aim, applied } = f;
-  if (!sample) return "找一个更好的取景";
-  if (!aim) return "取景已变化，请再拍一张";
-  if (applied?.uncertain) return "请检查相机设置";
-  if (aim.turn)
-    return aim.active
-      ? "把橙点移到十字中央"
-      : sample.study.headroom !== undefined && sample.study.headroom > 0.205
-        ? "减少头顶留白"
-        : "沿箭头调整取景";
-  if (!aim.aligned && aim.box.size < 1) return "靠近一点，或放大主体";
-  if (!aim.aligned) return "稍微退后一点";
-  if (applied?.before === sample) return "已调整，拍一张检查效果";
-  if (sample.study.kind === "scene" && !sample.study.ev)
-    return "保持构图，或点选主体";
-  return "保持当前构图";
-}
-function details(f: Framing) {
-  const { aim, sample, message, applied } = f;
-  if (message) return message;
-  if (!sample)
-    return "拍一张测试照，在本机分析。允许使用手机方向后，目标框会随转动更新。";
-  if (!aim) return "请对准原来的场景，重新测量。";
-  if (applied?.before === sample) {
-    const { crop, values: v } = applied.fix;
-    return [
-      crop
-        ? "数码裁切 " + zoom(1 / crop.size)
-        : v.zoom
-          ? "镜头 " + zoom(v.zoom)
-          : "",
-      v.exposureCompensation !== undefined ? ev(v.exposureCompensation) : "",
-      v.pointsOfInterest ? "主体测光点" : "",
-      "已应用",
-    ]
-      .filter(Boolean)
-      .join(" · ");
+function instruction(f: Framing): [LucideIcon, string] {
+  const { preview, study, cue } = f;
+  if (f.busy || f.message) return [ScanLine, f.busy || f.message];
+  if (f.applied?.uncertain) return [Aperture, "请检查相机设置"];
+  if (preview.interrupted) return [Scan, "预览暂停，仍可拍照"];
+  if (!preview.detector || (preview.detector === "loading" && !f.pin))
+    return study?.ev && !f.pin
+      ? [Sun, "曝光建议 " + ev(study.ev)]
+      : [Scan, "本机识别中…"];
+  if (!study || !cue) return [ScanLine, "正在更新取景…"];
+  if (preview.detector === "limited" && study.kind === "scene" && !study.ev)
+    return [Focus, "请点选主体"];
+  switch (cue) {
+    case "head":
+      return [ArrowUp, "向上抬，留出头顶"];
+    case "left":
+      return [ArrowLeft, "镜头往左转一点"];
+    case "right":
+      return [ArrowRight, "镜头往右转一点"];
+    case "up":
+      return [ArrowUp, "镜头往上抬一点"];
+    case "down":
+      return [ArrowDown, "镜头往下压一点"];
+    case "closer":
+      return [ChevronsUp, "再靠近一点"];
+    case "back":
+      return [ChevronsDown, "稍微退后一点"];
+    case "brighten":
+      return [
+        Sun,
+        study.level < 26 ? "找个亮一点的地方" : "提亮一点 · " + ev(study.ev),
+      ];
+    case "darken":
+      return [
+        Sun,
+        study.level > 233 ? "避开强光" : "压暗一点 · " + ev(study.ev),
+      ];
+    case "select":
+      return [Focus, "点一下要拍的主体"];
+    case "hold":
+      return f.ready ? [Check, "就这样，可以拍了"] : [Move, "稳住手机"];
   }
-  const { study: s } = sample;
-  const subject =
-    s.kind === "touch"
-      ? "已选主体"
-      : s.kind === "person"
-        ? s.people > 1
-          ? "多人同框"
-          : "人物"
-        : sample.unavailable
-          ? "识别不可用"
-          : "未识别人像";
-  const hint =
-    s.headroom !== undefined && s.headroom > 0.205 && s.box.y > 0
-      ? "减少头顶留白"
-      : subject;
-  const light = s.ev !== 0 ? "建议 " + ev(s.ev) : "";
-  const move =
-    aim.box.size < 0.95
-      ? (aim.active ? "方向估算" : "静态框") + " · " + zoom(1 / aim.box.size)
-      : "";
-  return [
-    sample.comparison ?? (aim?.turn && !aim.active ? "转动后请再拍检查" : hint),
-    move,
-    light,
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
-function FixSheet({ f }: { f: Framing }) {
+type DeckProps = { f: Framing; requestZoom?: () => void; zoomDenied: boolean };
+function FixSheet({ f, requestZoom, zoomDenied }: DeckProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = dialog.current!;
     d.showModal();
     return () => d.close();
   }, []);
-  const { fix, device } = f.confirm!;
+  const { fix, device, reading } = f.confirm!;
   const { values: v, crop } = fix;
-  const point = f.sample!.study.kind !== "scene";
+  const point = reading.study.kind !== "scene";
   const has = hasChanges(fix);
   const close = () => f.review(undefined);
   const base = device.now;
@@ -222,7 +203,7 @@ function FixSheet({ f }: { f: Framing }) {
       <div className="bfHeading">
         <span>
           <SlidersHorizontal size={18} />
-          Fix it
+          相机调整
         </span>
         <button onClick={close} aria-label="取消调整">
           <X size={19} />
@@ -253,8 +234,8 @@ function FixSheet({ f }: { f: Framing }) {
               ? ev(base.exposureCompensation!) +
                 " → " +
                 ev(v.exposureCompensation)
-              : f.sample!.study.ev
-                ? "手动 " + ev(f.sample!.study.ev)
+              : reading.study.ev
+                ? "手动 " + ev(reading.study.ev)
                 : "保持不变"}
           </dd>
         </div>
@@ -270,12 +251,22 @@ function FixSheet({ f }: { f: Framing }) {
                 ? "请求目标点"
                 : device.point
                   ? "保持不变"
-                  : "手动对准橙圈"}
+                  : "手动对准主体"}
           </dd>
         </div>
       </dl>
-      {crop && (
-        <p>按目标框裁切，成片分辨率会降低。若已移动手机，请先重新测量。</p>
+      {crop && <p>按目标框裁切，成片分辨率会降低。</p>}
+      {zoomDenied && crop && <p>镜头变焦不可用，可选择数码裁切。</p>}
+      {requestZoom && crop && f.confirm!.aim.centered && (
+        <button
+          className="bfPermission"
+          onClick={() => {
+            close();
+            requestZoom();
+          }}
+        >
+          申请镜头变焦并重新取景
+        </button>
       )}
       {v.pointsOfInterest && <p>设备决定目标点用于对焦、测光或两者。</p>}
       <p>
@@ -296,100 +287,66 @@ function FixSheet({ f }: { f: Framing }) {
   );
 }
 
-export function FrameDeck({
-  f,
-  requestZoom,
-  zoomDenied,
-}: {
-  f: Framing;
-  requestZoom?: () => void;
-  zoomDenied: boolean;
-}) {
-  if (!f.open) return null;
-  const { sample, aim, busy, picking, applied } = f;
-  const Arrow = aim?.turn ? arrows[aim.turn] : aim?.aligned ? Check : Move;
+export function FrameDeck({ f, requestZoom, zoomDenied }: DeckProps) {
+  const [Icon, text] = instruction(f);
   return (
-    <section className="bfDeck" aria-label="智能取景">
-      <div className="bfLine">
-        <div aria-live="polite">
-          <strong>
-            {busy ? (
-              <ScanLine size={18} />
-            ) : sample ? (
-              <Arrow size={18} />
-            ) : (
-              <Scan size={18} />
-            )}
-            {busy || (picking ? "点选测试照里的主体" : instruction(f))}
-          </strong>
-          <small>
-            {busy
-              ? "测试照只在本机处理"
-              : picking
-                ? "仅改变取景建议，确认后才会调相机。"
-                : !sample && zoomDenied
-                  ? "未开放镜头变焦，可用数码裁切。方向权限用于跟随，本机分析测试照。"
-                  : details(f)}
-          </small>
-        </div>
-        <button
-          aria-label={applied ? "退出并复原" : "关闭智能取景"}
-          disabled={f.writing || !!(busy && applied)}
-          onClick={f.close}
-        >
-          <X size={18} />
-        </button>
+    <section
+      className={"bfDeck" + (f.ready ? " isReady" : "")}
+      aria-label="取景提示"
+    >
+      <div className="bfCue" role="status">
+        <Icon size={18} />
+        {text}
       </div>
-      {!busy && (
-        <div className="bfActions">
-          {!sample ? (
-            <>
-              {requestZoom && (
-                <button onClick={requestZoom}>申请镜头变焦</button>
-              )}
-              <button className="bfPrimary" onClick={() => void f.shoot()}>
-                <Camera size={17} />
-                拍一张测构图
-              </button>
-            </>
-          ) : picking ? (
-            <>
-              <button onClick={() => f.pick(false)}>返回</button>
-              <button onClick={() => f.choose()}>
-                <RotateCcw size={15} />
-                自动选主体
-              </button>
-            </>
-          ) : (
-            <>
-              {!applied && (
-                <button onClick={() => f.pick(true)}>
-                  <Focus size={16} />
-                  点选主体
-                </button>
-              )}
-              <button onClick={() => void f.shoot()}>
-                <Camera size={16} />
-                再拍检查
-              </button>
-              {applied ? (
-                <button className="bfPrimary" onClick={() => void f.undo()}>
-                  <Undo2 size={16} />
-                  撤销
-                </button>
-              ) : (
-                aim && (
-                  <button className="bfPrimary" onClick={f.prepare}>
-                    <SlidersHorizontal size={16} />
-                    Fix it
-                  </button>
-                )
-              )}
-            </>
-          )}
-        </div>
+      {f.pin && (
+        <button
+          className="bfAuto"
+          aria-label="自动选主体"
+          onClick={() => f.choose()}
+        >
+          <RotateCcw size={16} />
+          自动
+        </button>
       )}
-      {f.confirm && <FixSheet f={f} />}
+      <button
+        className="bfAdjust"
+        aria-label={f.applied ? "撤销调整" : "调整相机"}
+        disabled={!!f.busy || (!f.applied && !f.canPrepare)}
+        onClick={f.applied ? () => void f.undo() : f.prepare}
+      >
+        {f.applied ? (
+          <>
+            <Undo2 size={16} />
+            撤销
+          </>
+        ) : (
+          <>
+            <SlidersHorizontal size={16} />
+            调整
+          </>
+        )}
+      </button>
+      {f.confirm && (
+        <FixSheet f={f} requestZoom={requestZoom} zoomDenied={zoomDenied} />
+      )}
     </section>
+  );
+}
+
+export function ShutterProgress({ f }: { f: Framing }) {
+  return (
+    <svg
+      className={"bfDial" + (f.ready ? " isReady" : "")}
+      aria-hidden="true"
+      viewBox="0 0 76 76"
+    >
+      <circle
+        cx="38"
+        cy="38"
+        r="35.5"
+        pathLength="100"
+        strokeDasharray={f.progress * 100 + " 100"}
+      />
+    </svg>
   );
 }

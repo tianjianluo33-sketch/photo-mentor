@@ -17,6 +17,17 @@ import {
   writeVerified,
   hasChanges,
 } from "../src/studio/framing/controls.ts";
+import {
+  direction,
+  followTap,
+  isMoving,
+  luminance,
+  projectedCue,
+  side,
+  stabilize,
+  stillMatches,
+  type Reading,
+} from "../src/studio/framing/live.ts";
 
 function person(x: number, y: number) {
   const pts = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
@@ -66,7 +77,7 @@ test("less headroom is suggested only for a meaningful improvement and preserves
   assert.equal(group.people, 2);
   assert.deepEqual(group.box, full);
 });
-test("a tap meters the selected part of the frozen still, without inferring a person", () => {
+test("a tap meters the selected part of the preview, without inferring a person", () => {
   const pixels = new Uint8ClampedArray(80 * 80 * 4).fill(140);
   for (let y = 0; y < 80; y++) pixels.fill(45, y * 320, y * 320 + 110);
   const analyze = survey(pixels, 80, 80, 0.7, []);
@@ -195,4 +206,154 @@ test("every static target is the exact digital capture rectangle, including the 
     assert.ok(Math.abs(fix.crop.y - box.y) < 1e-6);
     assert.ok(Math.abs(fix.crop.size - box.size) < 1e-6);
   }
+});
+
+function reading(at: number, changes: Partial<Study> = {}): Reading {
+  return {
+    at,
+    source: origin,
+    detector: "ready",
+    study: { ...goal, box: full, ...changes },
+  };
+}
+test("live cues follow fresh camera pixels without motion access and prioritize one action", () => {
+  const noAxis = { ...origin, axis: undefined };
+  const cue = (s: Study) => direction(s, project(s, noAxis, noAxis)!);
+  assert.equal(cue(goal), "right");
+  assert.equal(cue({ ...goal, box: { x: 0, y: 0.1, size: 0.8 } }), "left");
+  assert.equal(cue({ ...goal, box: { x: 0.1, y: 0.2, size: 0.8 } }), "down");
+  assert.equal(cue({ ...goal, box: { x: 0.1, y: 0, size: 0.8 } }), "up");
+  assert.equal(cue(live), "closer");
+  assert.equal(cue(frame(140, [person(0.5, 0.23)])()), "hold");
+  assert.equal(cue(frame(65, [person(0.5, 0.23)])()), "brighten");
+  assert.equal(cue(frame(220, [person(0.5, 0.23)])()), "darken");
+  assert.equal(cue(frame(130, [])()), "select");
+  assert.equal(cue(frame(130, [person(0.5, 0.05)])()), "head");
+});
+
+test("two matching frames change direction, an isolated dropout cannot mark a moving shot ready", () => {
+  const update = stabilize();
+  assert.equal(update(reading(0, goal), true), undefined);
+  const held = update(reading(380, goal), false)!;
+  assert.equal(held.reading.study.box, goal.box);
+  const spike = update(reading(760), false)!;
+  assert.equal(spike.reading, held.reading);
+  assert.ok(spike.changing && !spike.steady);
+  assert.equal(update(reading(1140, goal), false)?.changing, false);
+  update(reading(1520), true);
+  assert.equal(update(reading(1900), false)?.reading.study.box, full);
+  assert.equal(update(reading(2280), false)?.steady, false);
+  assert.equal(update(reading(2660), false)?.steady, true);
+  assert.equal(update(reading(3040), true)?.steady, false);
+  assert.equal(
+    update(reading(3420, { point: { x: 0.02, y: 0.04 } }), false),
+    undefined,
+  );
+  assert.equal(
+    update(reading(3800, { point: { x: 0.02, y: 0.04 } }), false)?.steady,
+    false,
+  );
+  assert.equal(update(reading(5600), false), undefined);
+});
+
+test("a phone tilt moves the guide without switching instructions on an unconfirmed axis", () => {
+  const diagonal = { ...goal, box: { x: 0, y: 0.2, size: 0.8 } };
+  const first = project(diagonal, origin, origin)!;
+  const tilted = project(diagonal, origin, pose(0, 86))!;
+  assert.equal(first.turn, "down");
+  assert.equal(tilted.turn, "left");
+  assert.equal(projectedCue("down", tilted), "down");
+  assert.equal(
+    projectedCue("down", project(diagonal, origin, pose(0, 82))!),
+    "hold",
+  );
+});
+
+test("confirmation expires on changed subject, stale preview, new lighting or different crop", () => {
+  const original = reading(0, goal),
+    aim = project(goal, origin, origin)!;
+  const current = {
+    cue: "right" as const,
+    reading: reading(3100, goal),
+    steady: false,
+    changing: false,
+  };
+  assert.ok(stillMatches(original, aim, current, aim, 3200));
+  assert.equal(stillMatches(original, aim, current, aim, 5000), false);
+  assert.equal(
+    stillMatches(original, aim, { ...current, changing: true }, aim, 3200),
+    false,
+  );
+  assert.equal(stillMatches(original, aim, undefined, aim, 3200), false);
+  assert.equal(stillMatches(original, aim, current, undefined, 3200), false);
+  for (const change of [
+    { ev: 0.3 },
+    { people: 2 },
+    { point: { x: 0.8, y: 0.1 } },
+    { box: full },
+  ]) {
+    const fresh = reading(3100, { ...goal, ...change });
+    assert.equal(
+      stillMatches(
+        original,
+        aim,
+        { ...current, reading: fresh },
+        project(fresh.study, origin, origin),
+        3200,
+      ),
+      false,
+    );
+  }
+});
+
+test("a small high-contrast still life is located, diffuse or featureless scenes are not guessed", () => {
+  const pixels = new Uint8ClampedArray(side * side * 4).fill(174);
+  const analyze = () => survey(pixels, side, side, 0.75, [])();
+  assert.equal(analyze().lowDetail, true);
+  for (let y = 25; y < 45; y++)
+    pixels.fill(25, (y * side + 8) * 4, (y * side + 22) * 4);
+  const detail = analyze();
+  assert.equal(detail.kind, "detail");
+  assert.ok(Math.abs(detail.point.x - 15 / side) < 0.02);
+  assert.ok(
+    detail.box.x <= 8 / side && detail.box.x + detail.box.size >= 22 / side,
+  );
+  pixels.fill(184);
+  pixels.fill(38, 0, side * side * 2);
+  assert.equal(analyze().kind, "scene");
+});
+
+test("tap tracking follows a translating feature, forgets a cut and never leaves the preview", () => {
+  const patch = (x: number, y: number) => {
+    const pixels = new Uint8ClampedArray(side * side * 4).fill(135);
+    for (let j = y - 3; j <= y + 3; j++)
+      pixels.fill(12, (j * side + x - 3) * 4, (j * side + x + 4) * 4);
+    return luminance(pixels);
+  };
+  const a = patch(30, 40),
+    b = patch(37, 36);
+  const pin = { x: 30 / 79, y: 40 / 79 };
+  const next = followTap(a, b, pin)!;
+  assert.ok(
+    Math.abs(next.x - 37 / 79) < 1e-6 && Math.abs(next.y - 36 / 79) < 1e-6,
+  );
+  assert.equal(isMoving(a, a), false);
+  const changed = new Uint8Array(a.length).fill(254);
+  assert.ok(isMoving(a, changed));
+  assert.equal(followTap(a, changed, pin), undefined);
+  assert.deepEqual(followTap(a, a, { x: 0.01, y: 0.99 }), { x: 0.01, y: 0.99 });
+});
+
+test("a rejected optional metering write does not turn an unchanged track into a failed undo", async () => {
+  const { track } = fakeTrack();
+  let writes = 0;
+  track.applyConstraints = async () => {
+    writes++;
+    throw Error("unsupported");
+  };
+  const requested = { pointsOfInterest: [{ x: 0.4, y: 0.3 }] };
+  const saved = backup(track, requested);
+  assert.equal(await writeVerified(track, {}, requested), false);
+  assert.ok(await writeVerified(track, saved.constraints, saved.values));
+  assert.equal(writes, 1);
 });

@@ -6,7 +6,8 @@ import plainWasm from "@mediapipe/tasks-vision/vision_wasm_nosimd_internal.wasm?
 import heavyModel from "./pose_landmarker_heavy.task?url";
 import liteModel from "./pose_landmarker_lite.task?url";
 
-// Only the selected still image enters this detector. Share initialization, never photos.
+// Shared still-image detector. Quick framing also uses it on a small local
+// canvas when the browser cannot run the separate video worker.
 let pending: Promise<PoseLandmarker> | undefined;
 let release: ReturnType<typeof setTimeout> | undefined;
 let activeHeavy = false;
@@ -32,7 +33,7 @@ async function open(heavy: boolean) {
 }
 
 export async function detectReference(
-  image: HTMLImageElement,
+  image: HTMLImageElement | HTMLCanvasElement,
   signal: AbortSignal,
   heavy = false,
 ) {

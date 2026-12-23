@@ -174,6 +174,9 @@ export async function writeVerified(
 ) {
   if (!Object.keys(values).length) return true;
   if (track.readyState === "ended") return false;
+  // Some tracks report an empty set of metering points but reject writes.
+  // If the attempted write changed nothing, rollback is already verified.
+  if (matches(device(track).now, values)) return true;
   const retain = (part: MediaTrackConstraintSet) =>
     Object.fromEntries(
       Object.entries(part).filter(([k]) => !(k in values) && k !== "advanced"),

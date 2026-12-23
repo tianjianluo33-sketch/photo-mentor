@@ -1,4 +1,4 @@
-// All crop/subject coordinates refer to one unmirrored, captured still.
+// All crop/subject coordinates refer to one unmirrored frame of the visible preview.
 // A square in normalized coordinates retains the source camera's aspect ratio.
 export type Point = { x: number; y: number };
 export type Crop = Point & { size: number };
@@ -16,7 +16,8 @@ export type Study = {
   point: Point;
   box: Crop;
   ev: number;
-  kind: "person" | "touch" | "scene";
+  kind: "person" | "touch" | "scene" | "detail";
+  lowDetail?: boolean;
   people: number;
   headroom?: number;
   level: number;
@@ -122,10 +123,42 @@ export function survey(
   }));
   const scene = frames[0].light;
   const keep = people.flatMap((p) => p.safe);
+  // A small, isolated area of contrast can be a useful anchor for still life.
+  // Ignore diffuse texture, empty backgrounds and long edges (e.g. horizons).
+  function isolatedDetail() {
+    if (scene.detail < 1.2) return;
+    let sum = 0,
+      x = 0,
+      y = 0,
+      xx = 0,
+      yy = 0;
+    for (let i = 0; i < edge.length; i++) {
+      const weight = Math.max(
+        0,
+        Math.min(120, edge[i]) - Math.max(12, scene.detail * 1.5),
+      );
+      if (!weight) continue;
+      const u = (i % w) / w,
+        v = Math.floor(i / w) / h;
+      sum += weight;
+      x += u * weight;
+      y += v * weight;
+      xx += u * u * weight;
+      yy += v * v * weight;
+    }
+    if (sum < w * h * 0.45) return;
+    x /= sum;
+    y /= sum;
+    const sx = Math.sqrt(Math.max(0, xx / sum - x * x));
+    const sy = Math.sqrt(Math.max(0, yy / sum - y * y));
+    if (Math.min(sx, sy) < 0.024 || Math.max(sx, sy) > 0.18) return;
+    return { x, y, sx, sy };
+  }
+  const detail = !people.length ? isolatedDetail() : undefined;
   return function analyze(tap?: Point): Study {
     const face = tap ? undefined : people[0];
-    const point = tap ?? face?.eye ?? { x: 0.5, y: 0.5 };
-    const kind = face ? "person" : tap ? "touch" : "scene";
+    const point = tap ?? face?.eye ?? detail ?? { x: 0.5, y: 0.5 };
+    const kind = face ? "person" : tap ? "touch" : detail ? "detail" : "scene";
     const radius = face ? bound(face.radius * 0.74, 0.03, 0.16) : 0.075;
     const subject =
       kind === "scene"
@@ -137,6 +170,13 @@ export function survey(
             radius * 2,
           );
     const anchors = [...keep, point];
+    if (!tap && detail) {
+      const { x, y, sx, sy } = detail;
+      anchors.push(
+        { x: bound(x - 2 * sx), y: bound(y - 2 * sy) },
+        { x: bound(x + 2 * sx), y: bound(y + 2 * sy) },
+      );
+    }
     const poseCost = (box: Crop, light: Meter) => {
       const { x, y, size: s } = box;
       if (
@@ -162,7 +202,7 @@ export function survey(
           Math.abs(py - 0.3) * 1.4 +
           off * 1.4 +
           Math.max(0, 0.058 - face.radius / s) * 4
-        : tap
+        : kind !== "scene"
           ? off * 1.65 +
             Math.min(
               Math.abs(py - 0.48),
@@ -209,6 +249,7 @@ export function survey(
       kind,
       ev,
       people: people.length,
+      lowDetail: kind === "scene" && scene.detail < 3,
       level: subject.level,
       clipped: scene.high,
       cost,

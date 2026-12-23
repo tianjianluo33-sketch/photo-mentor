@@ -1,14 +1,21 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { canvas, loadPhoto } from "../vision";
-import { allowOrientation, project, readAxis, type CameraState } from "./aim";
 import {
-  compareStudy,
-  full,
-  survey,
-  type Crop,
-  type Point,
-  type Study,
-} from "./composition";
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { canvas } from "../vision";
+import {
+  allowOrientation,
+  project,
+  readAxis,
+  type Aim,
+  type CameraState,
+} from "./aim";
+import { bound, full, type Crop, type Point } from "./composition";
+import { framingKey, projectedCue, stillMatches, type Reading } from "./live";
+import { watchPreview, type Preview } from "./preview";
 import {
   backup,
   device,
@@ -19,23 +26,10 @@ import {
   type Fix,
 } from "./controls";
 
-type Sample = {
-  analyze: ReturnType<typeof survey>;
-  study: Study;
-  still: string;
-  source: CameraState;
-  comparison?: string;
-  unavailable: boolean;
-};
-type Applied = {
-  before: Sample;
-  backup: Backup;
-  fix: Fix;
-  uncertain?: boolean;
-};
+type Applied = { backup: Backup; fix: Fix; uncertain?: boolean };
 
-// Both a test shot and the real shutter use this exact rectangle. CSS guides
-// are siblings, never composited onto the JPEG.
+// Only the shutter encodes the actual preview rectangle. CSS guides are
+// siblings, never composited onto the JPEG.
 export function framedJPEG(
   v: HTMLVideoElement,
   rect: Crop,
@@ -69,54 +63,92 @@ export function useFraming(
   track: MediaStreamTrack | undefined,
   front: boolean,
   aspect: number,
+  quick: boolean,
 ) {
-  const [open, setOpen] = useState(false);
-  const [sample, setSample] = useState<Sample>();
-  const [picking, pick] = useState(false);
+  const [enabled, setEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(framingKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const open = quick && enabled && !!track;
+  const [preview, publish] = useState<Preview>({});
+  const feed = useRef<ReturnType<typeof watchPreview> | undefined>(undefined);
   const [applied, save] = useState<Applied>();
-  const [phase, wait] = useState<
-    "idle" | "start" | "study" | "write" | "restore"
-  >("idle");
-  const busy = {
-    idle: "",
-    start: "请保持手机稳定",
-    study: "已拍下，正在比较构图…",
-    write: "正在核对相机设置…",
-    restore: "正在复原相机…",
-  }[phase];
-  const writing = phase === "write" || phase === "restore";
+  const [busy, wait] = useState("");
   const [message, note] = useState("");
   const [confirm, review] = useState<{
     fix: Fix;
-    mid: Point;
+    reading: Reading;
+    aim: Aim;
     device: ReturnType<typeof device>;
   }>();
-  const [zoom, zoomTo] = useState(1);
   const [axis, orient] = useState<CameraState["axis"]>();
   const last = useRef<CameraState["axis"]>(undefined);
-  const [motion, allowMotion] = useState<boolean>();
-  const job = useRef<AbortController | null>(null);
-  const crop = applied?.fix.crop ?? full;
-  const current = { axis, aspect, front, crop, zoom };
-  const aim = sample && project(sample.study, sample.source, current);
-  function reset() {
-    job.current?.abort();
-    last.current = undefined;
-    setOpen(false);
-    setSample(undefined);
-    save(undefined);
-    wait("idle");
-    note("");
-    pick(false);
-    review(undefined);
-    orient(undefined);
+  const [motion, allowMotion] = useState(true);
+  const crop = open ? (applied?.fix.crop ?? full) : full;
+  const { guidance, pin, detector } = preview;
+  const reading = guidance?.reading;
+  const current = {
+    axis,
+    aspect,
+    front,
+    crop,
+    zoom: reading?.source.zoom ?? 1,
+  };
+  const aim = reading && project(reading.study, reading.source, current);
+
+  function toggle() {
+    if (busy) return;
+    if (!enabled) {
+      // Request iOS motion access only in response to the switch gesture.
+      // Visual readings continue even when permission is declined.
+      allowMotion(false);
+      void allowOrientation().then(allowMotion);
+    }
+    setEnabled(!enabled);
+    try {
+      localStorage.setItem(framingKey, enabled ? "0" : "1");
+    } catch {
+      /* Keep the selection for this camera session. */
+    }
   }
-  useEffect(() => {
-    reset();
+  useLayoutEffect(() => {
+    last.current = undefined;
+    orient(undefined);
+    review(undefined);
+    save(undefined);
+    note("");
+    wait("");
+    publish({});
+    if (!open || !track || !video.current) return;
+    const session = watchPreview(
+      video.current,
+      track,
+      front,
+      () => last.current,
+      publish,
+    );
+    feed.current = session;
     return () => {
-      job.current?.abort();
+      feed.current = undefined;
+      session.stop();
     };
-  }, [track]);
+  }, [open, track, front, video]);
+
+  // Changing the crop, lens or orientation invalidates both tracking and
+  // any in-flight answer, including a proposal being confirmed.
+  useLayoutEffect(() => {
+    review(undefined);
+    feed.current?.reset(crop, !!busy);
+  }, [crop, aspect, track, busy, open]);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => note(""), 2600);
+    return () => window.clearTimeout(timer);
+  }, [message]);
   useEffect(() => {
     if (!open || !motion) return;
     let then = 0;
@@ -132,193 +164,142 @@ export function useFraming(
     }
     window.addEventListener("deviceorientation", read);
     return () => window.removeEventListener("deviceorientation", read);
-  }, [open, front, motion]);
-
-  async function shoot() {
-    if (busy || !track || !video.current) return;
-    job.current?.abort();
-    const controller = new AbortController();
-    job.current = controller;
-    const { signal } = controller;
-    wait("start");
-    note("");
-    pick(false);
-    review(undefined);
-    try {
-      const allowed = motion ?? (await allowOrientation());
-      signal.throwIfAborted();
-      allowMotion(allowed);
-      if (allowed && !last.current)
-        await new Promise((resolve) => setTimeout(resolve, 400));
-      signal.throwIfAborted();
-      const v = video.current!;
-      const state = {
-        ...current,
-        zoom: device(track).now.zoom || 1,
-        aspect: v.videoWidth / v.videoHeight,
-        axis: last.current,
-      };
-      const still = framedJPEG(v, crop, 960, 0.88);
-      wait("study");
-      const image = await loadPhoto(still);
-      const ctx = canvas(80, 80);
-      ctx.drawImage(image, 0, 0, 80, 80);
-      let landmarks: Parameters<typeof survey>[4] = [],
-        unavailable = false;
-      const detector = new AbortController();
-      signal.addEventListener("abort", () => detector.abort(), { once: true });
-      let timer: number | undefined;
-      try {
-        const task = import("../poses/detect").then((m) =>
-          m.detectReference(image, detector.signal),
-        );
-        const timeout = new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => {
-            detector.abort();
-            reject(Error());
-          }, 14000);
-        });
-        landmarks = (await Promise.race([task, timeout])).landmarks;
-      } catch {
-        unavailable = true;
-      } finally {
-        clearTimeout(timer);
-      }
-      signal.throwIfAborted();
-      const analyze = survey(
-        ctx.getImageData(0, 0, 80, 80).data,
-        80,
-        80,
-        state.aspect,
-        landmarks,
-      );
-      const study = analyze();
-      setSample({
-        study,
-        analyze,
-        still,
-        source: state,
-        unavailable,
-        comparison: sample ? compareStudy(sample.study, study) : undefined,
-      });
-      orient(last.current);
-      zoomTo(state.zoom);
-    } catch {
-      if (!signal.aborted) note("未能拍下测试照，等画面稳定后再试。");
-    } finally {
-      if (!signal.aborted) wait("idle");
-    }
-  }
+  }, [open, front, motion, track]);
 
   function choose(p?: Point) {
-    if (!sample) return;
-    setSample({ ...sample, study: sample.analyze(p), comparison: undefined });
+    if (!open || busy) return;
+    feed.current?.reset(crop, false, p);
     note("");
-    pick(false);
   }
-
+  const canPrepare = !!(
+    aim &&
+    reading &&
+    !guidance?.changing &&
+    !busy &&
+    (detector !== "loading" || pin || reading.study.ev)
+  );
   function prepare() {
-    if (!sample || !track || !aim || applied) return;
+    if (!canPrepare || !track || !reading || !aim || applied) return;
     const d = device(track);
     note("");
-    review({ fix: propose(sample.study, aim, d), mid: aim.mid, device: d });
+    review({ fix: propose(reading.study, aim, d), reading, aim, device: d });
   }
   async function apply() {
-    if (!track || !sample || !confirm || busy || applied) return;
-    const { fix, mid } = confirm;
+    const session = feed.current;
+    if (!session || !track || !confirm || busy || applied) return;
+    const { fix } = confirm;
     review(undefined);
-    note("");
-    if (!aim || Math.hypot(aim.mid.x - mid.x, aim.mid.y - mid.y) > 0.055) {
-      note("手机方向变了，请重新确认。");
+    if (
+      !stillMatches(
+        confirm.reading,
+        confirm.aim,
+        guidance,
+        aim,
+        performance.now(),
+      )
+    ) {
+      note("画面变了，请再点调整");
       return;
     }
-    const signal = job.current?.signal;
-    wait("write");
+    note("");
+    wait("正在调整相机…");
     try {
       const prior = backup(track, fix.values);
-      let accepted = true;
-      if (hasHardware(fix))
-        accepted = await writeVerified(track, prior.constraints, fix.values);
-      if (signal?.aborted) return;
+      const accepted =
+        !hasHardware(fix) ||
+        (await writeVerified(track, prior.constraints, fix.values));
+      if (feed.current !== session) return;
       if (!accepted) {
         const restored = await writeVerified(
           track,
           prior.constraints,
           prior.values,
         );
-        if (signal?.aborted) return;
+        if (feed.current !== session) return;
+        if (restored && fix.crop) {
+          // The crop was separately disclosed and confirmed. Never claim
+          // that an unsupported focus or exposure request succeeded.
+          save({
+            backup: { ...prior, values: {} },
+            fix: { values: {}, crop: fix.crop },
+          });
+          note("仅应用数码裁切");
+          return;
+        }
         if (!restored)
           save({
-            before: sample,
             backup: prior,
             fix: { ...fix, crop: undefined },
             uncertain: true,
           });
-        note(
-          restored
-            ? "设备未确认调整，已恢复原设置。"
-            : "设备未确认复原，请撤销或重开相机。",
-        );
-      } else save({ before: sample, backup: prior, fix });
-      zoomTo(device(track).now.zoom || 1);
+        note(restored ? "设备未确认，已恢复原设置" : "请撤销或重开相机");
+      } else {
+        save({ backup: prior, fix });
+        note(fix.crop ? "已应用数码裁切" : "已调整相机");
+      }
     } catch {
-      if (!signal?.aborted) note("无法读取相机设置，请重新测试。");
+      if (feed.current === session) note("无法读取相机设置");
     } finally {
-      if (!signal?.aborted) wait("idle");
+      if (feed.current === session) wait("");
     }
   }
-
-  async function undo(close = false) {
-    if (!track || !applied) {
-      if (close) reset();
-      return;
-    }
-    if (busy) return;
-    const signal = job.current?.signal;
-    const { backup: prior, before } = applied;
-    wait("restore");
+  async function undo() {
+    const session = feed.current;
+    if (!session || !track || !applied || busy) return;
+    const { backup: prior } = applied;
+    wait("正在复原相机…");
     const ok = await writeVerified(track, prior.constraints, prior.values);
-    if (signal?.aborted) return;
-    wait("idle");
+    if (feed.current !== session) return;
+    wait("");
     if (!ok) {
-      note("未能确认复原，请切换镜头或重开相机。");
-      return;
-    }
-    if (close) {
-      reset();
+      note("请切换镜头或重开相机");
       return;
     }
     save(undefined);
-    setSample(before);
-    zoomTo(device(track).now.zoom || 1);
-    note("已撤销本次调整");
+    note("已撤销调整");
   }
+  const study = reading?.study;
+  const cue = aim && guidance && projectedCue(guidance.cue, aim);
+  const settled =
+    cue === "hold" &&
+    aim?.aligned &&
+    guidance?.steady &&
+    reading?.detector !== "loading" &&
+    !busy;
+  const ready = !!(
+    settled &&
+    !message &&
+    !preview.interrupted &&
+    !applied?.uncertain &&
+    !(detector === "limited" && study?.kind === "scene")
+  );
+  const distance = aim
+    ? Math.hypot(aim.mid.x - 0.5, aim.mid.y - 0.5) + Math.abs(1 - aim.box.size)
+    : 1;
+  const progress = ready ? 1 : !aim ? 0 : bound(0.88 - distance, 0.12, 0.88);
   return {
+    enabled,
     open,
-    setOpen,
-    sample,
+    toggle,
     crop,
-    picking,
-    pick,
+    preview,
+    pin,
     busy,
-    writing,
     message,
     applied,
     aim,
     confirm,
     review,
+    canPrepare,
     prepare,
-    shoot,
     apply,
     undo,
     choose,
-    collapse: () => {
-      if (applied) {
-        pick(false);
-        setOpen(false);
-      } else reset();
-    },
-    close: () => (applied ? void undo(true) : reset()),
+    ready,
+    progress,
+    study,
+    cue,
+    changedHardware: !!applied && hasHardware(applied.fix),
   };
 }
 export type Framing = ReturnType<typeof useFraming>;

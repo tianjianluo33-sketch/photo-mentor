@@ -1,187 +1,16 @@
-.bfEntry,
-.bfTag,
-.bfArrow,
-.bfPick b {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: #fff;
-  background: #151420db;
-  border: 1px solid #ffffff3d;
-  border-radius: 26px;
-  z-index: 2;
-  font-size: 14px;
-  white-space: nowrap;
-}
-.bfEntry {
-  top: 12px;
-  left: 12px;
-  min-height: 40px;
-  padding: 0 14px;
-}
-.bfEntry svg,
-.bfLine strong svg,
-.bfHeading span svg {
-  color: #ffb26f;
-}
-.bfOverlay,
-.bfPick {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-  --mark: #ffbd72;
-}
-.bfOverlay.isReady {
-  --mark: #83efc6;
-}
-.bfBox {
-  position: absolute;
-  border: 1.5px solid var(--mark);
-  box-shadow:
-    0 0 0 110vmax #08080f59,
-    inset 0 0 3px #200f0570;
-  border-radius: 5px;
-}
-.bfBox i {
-  position: absolute;
-  width: 21px;
-  height: 21px;
-  border: 0 solid var(--mark);
-  filter: drop-shadow(0 1px 2px #25190588);
-}
-.bfBox i:nth-child(1) {
-  left: -2px;
-  top: -2px;
-  border-width: 4px 0 0 4px;
-  border-radius: 6px 0 0;
-}
-.bfBox i:nth-child(2) {
-  right: -2px;
-  top: -2px;
-  border-width: 4px 4px 0 0;
-  border-radius: 0 6px 0 0;
-}
-.bfBox i:nth-child(3) {
-  left: -2px;
-  bottom: -2px;
-  border-width: 0 0 4px 4px;
-  border-radius: 0 0 0 6px;
-}
-.bfBox i:nth-child(4) {
-  right: -2px;
-  bottom: -2px;
-  border-width: 0 4px 4px 0;
-  border-radius: 0 0 6px 0;
-}
-.bfTag {
-  font-size: 12px;
-  letter-spacing: 0.015em;
-  top: 12px;
-  left: 12px;
-  padding: 6px 10px;
-  color: var(--mark);
-  font-weight: 650;
-}
-.bfCross,
-.bfPin,
-.bfFocus {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  text-shadow: 0 1px 3px #211c18;
-  line-height: 1;
-}
-.bfCross {
-  left: 50%;
-  top: 50%;
-  font-size: 26px;
-  font-weight: 450;
-  color: white;
-}
-.bfPin {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #ffad55;
-  box-shadow:
-    0 0 0 1px #2a1c15b0,
-    0 0 0 5px #ffb06754;
-}
-.bfFocus {
-  height: 38px;
-  width: 38px;
-  border-radius: 50%;
-  border: 2px solid #ffb15b;
-  box-shadow: 0 0 0 1px #3c1e0785;
-}
-.bfArrow {
-  bottom: 6%;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 14px;
-  font-weight: 620;
-}
-.bfArrow svg {
-  color: var(--mark);
-}
-.bfPick {
-  width: 100%;
-  height: 100%;
-  pointer-events: auto;
-  border-radius: 0;
-  cursor: crosshair;
-}
-.bfPick img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.bfPick b {
-  top: 12px;
-  padding: 8px 15px;
-}
-.bfDeck {
-  margin: 8px 12px 6px;
-  padding: 10px 12px 12px;
-  border-radius: 19px;
-  background: #22232f;
-  color: #fff;
-}
-.bfLine,
 .bfHeading,
 .bfDialog dl > div,
-.bfLine strong,
 .bfHeading span,
 .bfDialog dt,
-.bfActions,
-.bfFoot {
+.bfActions {
   display: flex;
   align-items: center;
   gap: 7px;
 }
-.bfLine,
 .bfHeading,
 .bfDialog dl > div {
   justify-content: space-between;
 }
-.bfLine > div {
-  padding-left: 3px;
-  min-width: 0;
-}
-.bfLine strong {
-  font-size: 16px;
-  line-height: 1.45;
-  color: #fff;
-}
-.bfLine small {
-  display: block;
-  line-height: 1.55;
-  margin-top: 3px;
-  color: #c5c6d8;
-  font-size: 12px;
-}
-.bfLine > button,
 .bfHeading > button {
   flex: none;
   min-width: 38px;
@@ -207,12 +36,6 @@
   background: #ffb578;
   color: #2e1609;
   font-weight: 640;
-}
-.bfFoot {
-  font-size: 12px;
-  justify-content: center;
-  min-height: 38px;
-  color: #bbbacc;
 }
 dialog.bfDialog {
   width: min(92vw, 390px);
@@ -263,70 +86,312 @@ dialog.bfDialog p:not(.note, [role="alert"]) {
 .bfDialog .bfActions {
   margin-top: 16px;
 }
+
+.cameraScreen[data-quick="true"] {
+  --frame-ink: #ffad70;
+  --frame-mint: #9ce6cd;
+}
+.cameraScreen[data-quick="true"] .cameraTop {
+  gap: 12px;
+}
+.cameraTop .bfBrand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  font-size: 14px;
+  letter-spacing: 2.3px;
+}
+.bfBrand svg {
+  color: var(--frame-ink);
+  width: 21px;
+  height: 20px;
+  margin-top: -2px;
+}
+.bfEntry {
+  flex: none;
+  gap: 8px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: #faf9f4;
+}
+.bfEntry i {
+  width: 35px;
+  height: 21px;
+  border-radius: 24px;
+  background: #64646b;
+  position: relative;
+  transition: background 0.22s;
+}
+.bfEntry i::after {
+  content: "";
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 15px;
+  height: 15px;
+  background: #faf9f4;
+  border-radius: 50%;
+  transition: transform 0.22s;
+}
+.bfEntry[aria-checked="true"] i {
+  background: var(--frame-ink);
+}
+.bfEntry[aria-checked="true"] i::after {
+  background: #151519;
+  transform: translateX(14px);
+}
+.cameraScreen[data-quick="true"] .glass[aria-pressed="true"] {
+  color: #ffbb88;
+  background: #ffad701c;
+  border-color: #ffad7040;
+}
+.cameraScreen[data-quick="true"] .cameraModes button[aria-pressed="true"] {
+  position: relative;
+  color: var(--frame-ink);
+  background: none;
+}
+.cameraScreen[data-quick="true"]
+  .cameraModes
+  button[aria-pressed="true"]::after {
+  position: absolute;
+  content: "";
+  bottom: 0;
+  width: 16px;
+  height: 3px;
+  border-radius: 8px;
+  background: currentColor;
+}
+.bfOverlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--frame-ink);
+}
+.bfOverlay.isReady,
+.bfDeck.isReady .bfCue svg,
+.bfDial.isReady {
+  color: var(--frame-mint);
+}
+.cameraScreen .bfPick {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  cursor: crosshair;
+  border-radius: 0;
+}
+.bfBox {
+  position: absolute;
+  filter: drop-shadow(0 1px 2px #29170491);
+  transition:
+    width 0.29s ease-out,
+    height 0.29s ease-out,
+    left 0.21s ease-out,
+    top 0.21s ease-out,
+    color 0.3s,
+    opacity 0.35s;
+}
+.isReady .bfBox {
+  opacity: 0.38;
+  transition-delay: 0s, 0s, 0s, 0s, 0s, 1.25s;
+}
+.bfBox i {
+  position: absolute;
+  height: min(23px, 9cqh);
+  width: min(23px, 9cqw);
+  border: solid currentColor;
+  border-width: 3px 0 0 3px;
+  border-radius: 11px 0 0;
+}
+.bfBox i:nth-child(1) {
+  left: 0;
+  top: 0;
+}
+.bfBox i:nth-child(2) {
+  right: 0;
+  top: 0;
+  transform: rotate(90deg);
+}
+.bfBox i:nth-child(3) {
+  right: 0;
+  bottom: 0;
+  transform: rotate(180deg);
+}
+.bfBox i:nth-child(4) {
+  left: 0;
+  bottom: 0;
+  transform: rotate(270deg);
+}
+.bfRuler {
+  position: absolute;
+  top: 37%;
+  height: 26%;
+  right: 5.5%;
+  width: 1px;
+  background: linear-gradient(transparent, #fff9e9ce 25% 75%, transparent);
+  filter: drop-shadow(0 1px 3px #2412029e);
+}
+.bfRuler.horizontal {
+  left: 37%;
+  top: 94%;
+  height: 1px;
+  width: 26%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #fff9e9ce 25% 75%,
+    transparent
+  );
+}
+.bfRuler b,
+.bfRuler i,
+.bfFocus {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  top: 50%;
+  left: 50%;
+}
+.bfRuler b {
+  width: 13px;
+  height: 2px;
+  background: #faf9f4;
+  border-radius: 3px;
+}
+.bfRuler.horizontal b {
+  height: 13px;
+  width: 2px;
+}
+.bfRuler i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 3px #190c0322;
+  transition:
+    left 0.16s,
+    top 0.16s;
+}
+.bfFocus {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  box-shadow: 0 0 1px 1px #22160060;
+  transition:
+    left 0.16s,
+    top 0.16s;
+}
+.bfDeck {
+  position: relative;
+  min-height: 52px;
+  display: grid;
+  align-items: center;
+  padding: 4px 72px;
+  color: #faf9f4;
+}
+.bfCue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.bfCue svg,
+.bfHeading span svg,
+.bfPermission {
+  color: var(--frame-ink);
+}
+.bfAuto,
+.bfAdjust {
+  position: absolute;
+  right: 10px;
+  min-width: 54px;
+  font-size: 13px;
+  color: #dfdfe8;
+  gap: 4px;
+}
+.bfAuto {
+  right: auto;
+  left: 10px;
+}
+.cameraScreen[data-quick="true"] .shutter {
+  position: relative;
+  border-width: 2px;
+}
+.bfDial {
+  width: calc(100% + 11px);
+  height: calc(100% + 11px);
+  position: absolute;
+  top: -5.5px;
+  left: -5.5px;
+  transform: rotate(-90deg);
+  fill: none;
+  color: var(--frame-ink);
+  pointer-events: none;
+}
+.bfDial circle {
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition:
+    stroke-dasharray 0.28s,
+    color 0.25s;
+}
 @media (max-width: 360px), (orientation: landscape) and (max-height: 530px) {
-  .bfDeck {
-    margin: 4px 5px;
-    padding: 7px;
+  .cameraScreen[data-quick="true"] .cameraTop {
+    gap: 6px;
+    padding-inline: 8px;
   }
-  .bfLine strong {
-    font-size: 14px;
-  }
-  .bfLine small {
-    font-size: 11px;
-  }
-  .bfActions {
-    gap: 4px;
-    margin-top: 6px;
-  }
-  .bfActions button {
-    font-size: 13px;
+  .cameraTop .bfBrand {
+    font-size: 12px;
+    letter-spacing: 1px;
     gap: 3px;
   }
-  .bfLine > button {
-    min-width: 33px;
-    min-height: 33px;
+  .bfDeck {
+    padding-inline: 60px;
   }
-  .bfDialog dl > div {
-    font-size: 13px;
+  .bfCue {
+    font-size: 14px;
+    gap: 3px;
+  }
+  .bfAdjust {
+    right: 4px;
+  }
+  .bfAuto {
+    left: 4px;
   }
 }
 @media (orientation: landscape) and (max-height: 530px) {
-  .bfEntry {
-    top: 6px;
-    left: 6px;
-  }
-  .bfDeck .bfActions button svg {
+  .cameraTop .bfBrand {
     display: none;
   }
-  .bfDeck .bfActions button {
-    min-height: 36px;
-    font-size: 12px;
+  .bfCue {
+    font-size: 13px;
   }
-  .bfFoot {
-    min-height: 22px;
+  .bfDeck {
+    padding-inline: 49px;
+  }
+  .bfAdjust,
+  .bfAuto {
+    flex-direction: column;
+    min-width: 42px;
+    font-size: 11px;
+    gap: 2px;
   }
 }
-
-@container (max-height:350px) {
-  .bfTag {
-    font-size: 10px;
-    top: 6px;
-    left: 6px;
-    padding: 3px 6px;
-    gap: 3px;
-  }
-  .bfArrow {
-    bottom: 4%;
-    font-size: 12px;
-    gap: 2px;
-    padding: 4px 8px;
-  }
-  .bfArrow svg {
-    width: 17px;
-    height: 17px;
-  }
-  .bfFocus {
-    width: 25px;
-    height: 25px;
+@media (prefers-reduced-motion: reduce) {
+  .bfBox,
+  .bfFocus,
+  .bfRuler i,
+  .bfDial circle,
+  .bfEntry i,
+  .bfEntry i::after {
+    transition: none;
   }
 }
