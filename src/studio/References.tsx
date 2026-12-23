@@ -5,6 +5,8 @@ import { searchPhotos, type Result } from "./search";
 import { similarPhotos, type RankedPhoto } from "./similar";
 import type { SceneAnalysis } from "./scene";
 import { stillJPEG } from "./CameraView";
+import { usePose, PoseChoice, followLabel } from "./poses/PoseChoice";
+import type { Target } from "./poses/body";
 import { ClaudeRank } from "./Claude";
 
 export type Reference = {
@@ -13,6 +15,7 @@ export type Reference = {
   source: string;
   href?: string;
   plan?: Guide;
+  target?: Target;
 };
 
 const tags = {
@@ -40,28 +43,19 @@ function Preview({
 }: {
   item: Result;
   close: () => void;
-  usePhoto: (src: string) => void;
+  usePhoto: (src: string, target?: Target) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const photo = useRef<HTMLImageElement>(null);
-  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [photo, prepare] = useState<string>();
+  const [failed, fail] = useState(false);
   const [src, display] = useState(item.src);
-  function follow() {
-    if (!photo.current || state !== "ready") return;
-    try {
-      // Freeze exactly the photo the user inspected. No second request
-      // to a remote host when opening, swapping modes or retaking.
-      usePhoto(stillJPEG(photo.current, 1600, 0.97));
-    } catch {
-      setState("failed");
-    }
-  }
+  const pose = usePose(photo);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
   return (
     <dialog
-      className="refDialog"
+      className="refDialog poseRefDialog"
       ref={dialog}
       onClose={close}
       aria-label="参考图大图"
@@ -74,19 +68,25 @@ function Preview({
           </button>
         </div>
         <img
-          ref={photo}
           src={src}
-          onLoad={() => setState("ready")}
+          onLoad={(e) => {
+            try {
+              prepare(stillJPEG(e.currentTarget, 1600, 0.97));
+            } catch {
+              fail(true);
+            }
+          }}
           onError={() => {
             if (item.thumbnail && src !== item.thumbnail)
               display(item.thumbnail);
-            else setState("failed");
+            else fail(true);
           }}
           alt={item.name}
           crossOrigin="anonymous"
           referrerPolicy="no-referrer"
         />
         {item.tip && <p className="matchTip">{item.tip}</p>}
+        {photo && <PoseChoice pose={pose} small />}
         <a target="_blank" rel="noreferrer" href={item.href}>
           {item.name} · {item.author} <ExternalLink size={14} />
         </a>
@@ -100,16 +100,16 @@ function Preview({
             {item.licence}
           </a>
         </small>
-        {state === "failed" && (
+        {failed && (
           <small role="alert">这张图暂时无法读取，请换一张参考图。</small>
         )}
         <button
-          className="primary"
-          disabled={state !== "ready"}
-          onClick={follow}
+          className="primary poseFollow"
+          disabled={!photo || (!!pose.busy && !pose.target)}
+          onClick={() => photo && usePhoto(photo, pose.target)}
         >
           <Scan size={18} />
-          用这张轮廓带拍
+          {photo ? followLabel(pose) : "准备参考图"}
         </button>
       </div>
     </dialog>
@@ -383,9 +383,10 @@ export function WebPhotos({
         <Preview
           item={current}
           close={() => preview(null)}
-          usePhoto={(src) => {
+          usePhoto={(src, target) => {
             preview(null);
             useRefImage({
+              target,
               src,
               name: current.name,
               source: current.via,

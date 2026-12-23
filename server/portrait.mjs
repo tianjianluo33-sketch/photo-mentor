@@ -10,6 +10,7 @@ import {
 import {
   analyze,
   analyzeScene,
+  estimatePose,
   askCoach,
   matchPhotos,
   editPhoto,
@@ -84,6 +85,7 @@ export function createPortraitServer({
   env = process.env,
   planProvider = analyze,
   sceneProvider = analyzeScene,
+  poseProvider = estimatePose,
   chatProvider = askCoach,
   claudeProvider = askClaude,
   matchProvider = matchPhotos,
@@ -187,6 +189,7 @@ export function createPortraitServer({
         ![
           base + "/plan",
           base + "/scene",
+          base + "/pose",
           base + "/chat",
           base + "/claude",
           base + "/matches",
@@ -249,6 +252,27 @@ export function createPortraitServer({
             ]),
           });
           send(200, { reply });
+        } finally {
+          active--;
+        }
+        return;
+      }
+      if (path === base + "/pose") {
+        const data = await readJson(req, 1_650_000);
+        if (data?.consent !== true || !validPhoto(data.photo))
+          throw fail(400, "请先确认使用这张参考图来推测姿势。");
+        reserve(ip);
+        try {
+          const estimate = await poseProvider({
+            key,
+            visionModel: models.vision,
+            photo: data.photo,
+            signal: AbortSignal.any([
+              aborted.signal,
+              AbortSignal.timeout(60_000),
+            ]),
+          });
+          send(200, { estimate });
         } finally {
           active--;
         }

@@ -9,18 +9,20 @@ import {
   X,
 } from "lucide-react";
 import type { Target } from "./body";
-import type { makeRenderer, View } from "./renderer";
+import { makeRenderer, type View } from "./renderer";
 import "./poses.css";
 
 const front = (): View => ({ yaw: 0, pitch: 4, zoom: 1, mirror: false });
 const phase = (t: number) => Math.min(2, Math.floor(t));
-type Props = { target: Target; compact?: boolean };
+type Props = { target: Target; compact?: boolean; mirrored?: boolean };
 
 function Player({
   target,
   compact = false,
   expand,
+  mirrored = false,
 }: {
+  mirrored?: boolean;
   target: Target;
   compact?: boolean;
   expand?: () => void;
@@ -67,7 +69,7 @@ function Player({
   }
   useEffect(() => {
     const el = canvas.current!;
-    let closed = false;
+
     time.current = 3;
     view.current = front();
     setStep(2);
@@ -84,17 +86,13 @@ function Player({
       attributes: true,
       attributeFilter: ["data-appearance"],
     });
-    void import("./renderer")
-      .then(({ makeRenderer }) => {
-        if (closed) return;
-        model.current = makeRenderer(el, target);
-        draw();
-      })
-      .catch(() => {
-        if (!closed) fail(true);
-      });
+    try {
+      model.current = makeRenderer(el, target);
+      draw();
+    } catch {
+      fail(true);
+    }
     return () => {
-      closed = true;
       cancelAnimationFrame(task.current);
       resize.disconnect();
       theme.disconnect();
@@ -112,7 +110,8 @@ function Player({
     const [a, b] = [...pointers.values()];
     return a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0;
   };
-  const title = target.screen ? "参考图动作" : "方案动作";
+  const mirroredHint = mirror !== mirrored;
+  const title = target.label ?? (target.screen ? "参考图动作" : "方案动作");
   const partial =
     !target.body.la || !target.body.ra || !target.body.lw || !target.body.rw;
   return (
@@ -129,6 +128,7 @@ function Player({
       <div className="poseStage">
         <canvas
           ref={canvas}
+          style={{ transform: mirrored ? "scaleX(-1)" : undefined }}
           role="img"
           aria-label={"可旋转火柴人 · " + title}
           onPointerDown={(e) => {
@@ -215,7 +215,11 @@ function Player({
           </div>
         )}
         <div className="poseLine" aria-live="polite">
-          {target.tips[step]}
+          {mirroredHint
+            ? target.tips[step].replace(/[左右]/g, (c) =>
+                c === "右" ? "左" : "右",
+              )
+            : target.tips[step]}
         </div>
         <div className="poseActions">
           <button
@@ -253,18 +257,20 @@ function Player({
         <small>
           {target.screen
             ? target.screen.cropped.length
-              ? "虚线处的手肘超出画面，弯曲角度为估计。"
+              ? "手肘超出画面，弯曲角度为估计。"
               : partial
                 ? "仅演示能识别的部位，侧面与动作过程为估计。"
                 : "以参考图为准，侧面与动作过程为估计。"
-            : "依照拍摄方案示意，镜像只影响此处的模特。"}
+            : target.label === "AI 推测"
+              ? "动作由 AI 推测，拍摄前请对照原图。"
+              : "镜像预览只影响此处的模特。"}
         </small>
       )}
     </section>
   );
 }
 
-export function PoseDemo({ target, compact }: Props) {
+export function PoseDemo({ target, compact, mirrored }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, enlarge] = useState(false);
   useEffect(() => {
@@ -272,7 +278,12 @@ export function PoseDemo({ target, compact }: Props) {
   }, [large]);
   return (
     <>
-      <Player target={target} compact={compact} expand={() => enlarge(true)} />
+      <Player
+        mirrored={mirrored}
+        target={target}
+        compact={compact}
+        expand={() => enlarge(true)}
+      />
       {large && (
         <dialog
           ref={dialog}
@@ -287,7 +298,7 @@ export function PoseDemo({ target, compact }: Props) {
           >
             <X size={19} />
           </button>
-          <Player target={target} />
+          <Player mirrored={mirrored} target={target} />
         </dialog>
       )}
     </>

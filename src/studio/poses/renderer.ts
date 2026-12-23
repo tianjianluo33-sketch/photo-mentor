@@ -49,8 +49,14 @@ function frame(target: Target) {
   };
 }
 
-export function makeRenderer(canvas: HTMLCanvasElement, target: Target) {
-  const bounds = frame(target);
+export function makeRenderer(
+  canvas: HTMLCanvasElement,
+  target: Target,
+  heightCm?: number,
+) {
+  const bounds = heightCm
+    ? { middle: 0, height: heightCm, width: 0 }
+    : frame(target);
   const config = {
     alpha: true,
     antialias: true,
@@ -60,7 +66,10 @@ export function makeRenderer(canvas: HTMLCanvasElement, target: Target) {
     "webgl2",
     config,
   ) as WebGL2RenderingContext | null;
-  if (!gl) return projected(canvas, target, bounds);
+  if (!gl) {
+    if (heightCm) throw Error("使用对位线");
+    return projected(canvas, target, bounds);
+  }
   const renderer = new WebGLRenderer({ canvas, context: gl, ...config });
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
   camera.position.z = 400;
@@ -121,10 +130,11 @@ export function makeRenderer(canvas: HTMLCanvasElement, target: Target) {
       renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       renderer.setSize(w, h, false);
     }
-    const { body, facing } = atStep(target, t);
+    const { body, facing } = heightCm ? target : atStep(target, t);
     const base = night ? white : graphite;
-    const extent =
-      (Math.max(bounds.height, (bounds.width * h) / w) * 0.56) / view.zoom;
+    const extent = heightCm
+      ? heightCm / 2
+      : (Math.max(bounds.height, (bounds.width * h) / w) * 0.56) / view.zoom;
     camera.top = extent;
     camera.bottom = -extent;
     camera.left = (-extent * w) / h;
@@ -141,12 +151,18 @@ export function makeRenderer(canvas: HTMLCanvasElement, target: Target) {
       if (!a || !b) continue;
       const v = vec(b).sub(vec(a));
       link.position.copy(vec(a).addScaledVector(v, 0.5));
-      link.scale.set(limb(to), v.length(), limb(to));
+      const thickness = limb(to) * (heightCm ? 0.72 : 1);
+      link.scale.set(thickness, v.length(), thickness);
       link.quaternion.setFromUnitVectors(vertical, v.normalize());
       link.material = base;
       const ball = joints.get(to)!;
-      ball.material =
-        step === Math.min(2, Math.floor(t)) && to !== "head" ? hot : base;
+      ball.material = (
+        heightCm
+          ? to.endsWith("w")
+          : step === Math.min(2, Math.floor(t)) && to !== "head"
+      )
+        ? hot
+        : base;
     }
     for (const [id, mesh] of joints) {
       const point = body[id];
@@ -160,7 +176,10 @@ export function makeRenderer(canvas: HTMLCanvasElement, target: Target) {
       } else if (id === "la" || id === "ra") {
         mesh.scale.set(4.4, 3.8, 10);
         mesh.position.z += 4.4;
-      } else mesh.scale.setScalar(limb(id) + 1);
+      } else
+        mesh.scale.setScalar(
+          (limb(id) + 1) * (heightCm && !id.endsWith("w") ? 0.8 : 1),
+        );
     }
     eyes.forEach((eye) => (eye.material = night ? graphite : white));
     renderer.render(scene, camera);

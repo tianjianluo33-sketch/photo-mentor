@@ -1,3 +1,4 @@
+import { validEstimate } from "./studio/poses/plan";
 import { isPortraitPlan, type PortraitPlan } from "./portrait";
 import { looks, type Profile } from "./studio/vision";
 import {
@@ -199,4 +200,16 @@ export async function requestReference(
   )
     throw new Error("参考成片格式无效，请重试。");
   return data.image;
+}
+
+export async function requestPose(photo: string, signal: AbortSignal) {
+  const { estimate } = await request("/pose", { photo, consent: true }, signal);
+  if (!validEstimate(estimate))
+    throw Error("无法确认参考图动作，请手选相近姿势。");
+  return estimate as {
+    motion: import("./studio/poses/plan").Motion;
+    x: number;
+    y: number;
+    size: number;
+  };
 }

@@ -11,18 +11,19 @@ import {
 import { canvas, dimensions, type Guide, type Source } from "./vision";
 import type { Reference } from "./References";
 import type { Target } from "./poses/body";
-import { Skeleton } from "./poses/Skeleton";
+import { CameraPose, PoseControls } from "./poses/CameraPose";
+import { homePosition } from "./poses/layout";
+import { manualTarget, presets } from "./poses/plan";
 import { PoseDemo } from "./poses/PoseDemo";
 
 export type Lens = "environment" | "user";
 export type CameraMode = "creative" | "quick" | "follow";
 export type Guidance = {
   name: string;
+  canPose?: boolean;
   plan: Guide;
   ref?: Reference & { outline: string };
-  detecting?: boolean;
   target?: Target;
-  reason?: string;
 };
 
 export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
@@ -74,8 +75,12 @@ export function CameraView({
   const close = useRef(onClose);
   close.current = onClose;
   const ref = guide?.ref;
-  const target = guide?.target;
-  const overlay = chosen ?? (target?.screen ? "火柴人" : "轮廓");
+  const [adjust, change] = useState(homePosition);
+  const [manual, setManual] = useState<Target>();
+  const [picking, pick] = useState(false);
+  const target = manual ?? guide?.target;
+  const overlay = chosen ?? (target ? "火柴人" : ref ? "叠图" : "关闭");
+  const showing = !!target && overlay === "火柴人";
   const step = manualStep ?? (target ? 1 : 0);
   const actualLens = useRef<Lens>(lens);
   useEffect(() => {
@@ -155,6 +160,9 @@ export function CameraView({
         </button>
         <strong>
           {guide?.name ?? (mode === "creative" ? "创意拍摄" : "快速拍照")}
+          {showing && (
+            <small className="cameraPoseHint">单指移动 · 双指缩放</small>
+          )}
         </strong>
         <button
           className="glass"
@@ -185,8 +193,13 @@ export function CameraView({
             }}
           />
           {ready && grid && <span className="rules" />}
-          {ready && target?.screen && overlay === "火柴人" && (
-            <Skeleton target={target} />
+          {ready && showing && (
+            <CameraPose
+              target={target}
+              ratio={ratio}
+              value={adjust}
+              change={change}
+            />
           )}
           {ready && ref && (overlay === "轮廓" || overlay === "叠图") && (
             <img
@@ -202,20 +215,35 @@ export function CameraView({
       </div>
       <div className="cameraDeck">
         {error && <small role="alert">{error}</small>}
-        {(guide?.detecting || guide?.reason) && (
-          <div className="poseStatus" role="status">
-            {guide.detecting ? "正在本机识别参考图姿势…" : guide.reason}
+        {picking && (
+          <div className="cameraPresets" aria-label="选择示范姿势">
+            {presets.map(([label], i) => (
+              <button
+                key={label}
+                onClick={() => {
+                  setManual(manualTarget(i));
+                  change(homePosition());
+                  pick(false);
+                  setOverlay("火柴人");
+                  showInstructions(true);
+                  go(1);
+                }}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         )}
+        {showing && <PoseControls value={adjust} change={change} />}
         {guide && !instructions ? null : guide && lines ? (
           <div
-            className={"guideText" + (target && step === 1 ? " hasActor" : "")}
+            className={"guideText" + (showing && step === 1 ? " hasActor" : "")}
           >
             <button onClick={() => go((step + 3) % 4)} aria-label="上一步">
               <ChevronLeft />
             </button>
-            {target && step === 1 ? (
-              <PoseDemo target={target} compact />
+            {target && showing && step === 1 ? (
+              <PoseDemo target={target} compact mirrored={adjust.mirror} />
             ) : (
               <div aria-live="polite">
                 <b>
@@ -289,25 +317,33 @@ export function CameraView({
               创意拍摄
             </button>
           </div>
-        ) : ref ? (
+        ) : guide && (target || ref || guide.canPose) ? (
           <div className="cameraModes">
-            {target?.screen && (
-              <button
-                aria-pressed={overlay === "火柴人"}
-                onClick={() => {
-                  setOverlay("火柴人");
-                  showInstructions(true);
-                  go(1);
-                }}
-              >
-                火柴人
-              </button>
-            )}
-            {(["轮廓", "叠图", "关闭"] as const).map((o) => (
+            <button
+              aria-pressed={overlay === "火柴人"}
+              onClick={() => {
+                if (!target) {
+                  pick((v) => !v);
+                  return;
+                }
+                setOverlay("火柴人");
+                showInstructions(true);
+                go(1);
+              }}
+            >
+              火柴人
+            </button>
+            {(ref
+              ? (["轮廓", "叠图", "关闭"] as const)
+              : (["关闭"] as const)
+            ).map((o) => (
               <button
                 key={o}
                 aria-pressed={overlay === o}
-                onClick={() => setOverlay(o)}
+                onClick={() => {
+                  pick(false);
+                  setOverlay(o);
+                }}
               >
                 {o}
               </button>

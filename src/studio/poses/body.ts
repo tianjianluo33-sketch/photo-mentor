@@ -21,6 +21,8 @@ export type Joint =
 export type Body = Partial<Record<Joint, V>>;
 export type Target = {
   body: Body;
+  label?: "方案动作" | "参考图动作" | "手选姿势" | "AI 推测" | "自拍示意";
+  framing?: { x: number; y: number; size: number };
   facing?: V;
   tips: [string, string, string];
   screen?: {

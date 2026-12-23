@@ -34,9 +34,9 @@ import {
   type Guide,
 } from "./vision";
 import type { ShotSource } from "./scene";
-import { referenceTarget, type Target } from "./poses/body";
+import type { Target } from "./poses/body";
 import { planTarget } from "./poses/plan";
-import { PoseDemo } from "./poses/PoseDemo";
+import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
 
 export type Entry = "quick" | "creative" | "sample" | "file" | "web" | "guide";
 const sample = "./portrait-example/window-scene.webp";
@@ -44,6 +44,13 @@ const sampleRef: Reference = {
   src: "./portrait-example/window-portrait.webp",
   source: "教学样片",
   name: "捧杯人像",
+  target: planTarget({
+    stance: "半身",
+    torso: -36,
+    gaze: 0,
+    left: "胸前",
+    right: "胸前",
+  }),
   plan: {
     camera: "手机与眼睛同高，向右挪一步，让木条离开头顶。",
     pose: "肩膀朝窗，杯子捧到胸前，回头看镜头，轻轻笑一下。",
@@ -52,7 +59,7 @@ const sampleRef: Reference = {
   },
 };
 const manualGuide: Guide = {
-  camera: "移动手机，试着让主体和轮廓的大小接近。",
+  camera: "调整距离，让主体与取景框里的示范大小接近。",
   pose: "切换到叠图，参考主体在画面中的位置和朝向。",
   stop: "观察画面四角，避开干扰主体的线条和杂物。",
   settings: "先用主摄，对准主体，按快门时稳住手机。",
@@ -188,6 +195,39 @@ function Finished({
   );
 }
 
+function GuidePreview({
+  guide,
+  start,
+}: {
+  guide: Guidance;
+  start: (target?: Target) => void;
+}) {
+  const pose = usePose(guide.ref?.src, guide.target);
+  return (
+    <>
+      <h2>{guide.name}</h2>
+      <p>
+        {pose.target?.screen
+          ? "拖动模特查看角度，确认后按同一姿势取景。"
+          : guide.plan.camera + " " + guide.plan.pose}
+      </p>
+      <PoseChoice pose={pose} />
+      {guide.ref?.href && (
+        <a href={guide.ref.href} target="_blank" rel="noreferrer">
+          原作与许可
+        </a>
+      )}
+      <button
+        className="primary"
+        disabled={!!pose.busy && !pose.target}
+        onClick={() => start(pose.target)}
+      >
+        <Scan size={17} />
+        {followLabel(pose)}
+      </button>
+    </>
+  );
+}
 export function Taking({ how, profile, tone, update, exit }: Props) {
   const [camera, open] = useState<CameraMode | null>(
     how === "creative" || how === "quick" ? how : null,
@@ -200,7 +240,6 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       : null,
   );
   const [guide, setGuide] = useState<Guidance>();
-  const lookup = useRef<AbortController | null>(null);
   const [result, finish] = useState<Result | null>(null);
   const [auto, allow] = useState(false);
   const [busy, wait] = useState(false);
@@ -234,7 +273,6 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       if (result.guided) finish(null);
       else start("quick");
     } else if (guide && how !== "guide") {
-      lookup.current?.abort();
       setGuide(undefined);
     } else if (scene && !scene.demo) start("creative");
     else exit();
@@ -249,7 +287,6 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
   }
   async function follow(s: Selection, preview = false) {
     const id = ++seq.current;
-    lookup.current?.abort();
     wait(true);
     note("");
     try {
@@ -265,55 +302,21 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       setGuide({
         name: external
           ? "参考图带拍"
-          : (s.idea?.title ?? ref?.name ?? "轮廓带拍"),
+          : (s.idea?.title ?? ref?.name ?? "姿势带拍"),
         plan: ref ? (ref.plan ?? manualGuide) : (s.idea ?? manualGuide),
         ref: overlay,
-        target: !ref && s.idea?.motion ? planTarget(s.idea.motion) : undefined,
-        detecting: !!overlay,
+        canPose: s.subject === "人像",
+        target:
+          s.target ??
+          ref?.target ??
+          (!external && s.idea?.motion ? planTarget(s.idea.motion) : undefined),
       });
       if (!preview) open("follow");
-      if (overlay && image) void identify(overlay, image);
     } catch {
       if (id === seq.current)
-        note("这张图暂时无法读取轮廓，请换一张或直接按方案拍。");
+        note("暂时无法读取参考图，请换一张或直接按方案拍。");
     } finally {
       if (id === seq.current) wait(false);
-    }
-  }
-  async function identify(
-    ref: NonNullable<Guidance["ref"]>,
-    image: HTMLImageElement,
-  ) {
-    const controller = new AbortController();
-    lookup.current = controller;
-    const update = (target?: Target, reason?: string) => {
-      if (controller.signal.aborted) return;
-      setGuide((current) =>
-        current?.ref === ref
-          ? { ...current, detecting: false, target, reason }
-          : current,
-      );
-    };
-    const timer = setTimeout(() => {
-      update(undefined, "姿势加载超时，仍可使用轮廓和叠图。");
-      controller.abort();
-    }, 90_000);
-    try {
-      const { detectReference } = await import("./poses/detect");
-      const detected = await detectReference(image, controller.signal);
-      const target = referenceTarget(
-        detected,
-        image.naturalWidth,
-        image.naturalHeight,
-      );
-      update(
-        target,
-        target ? undefined : "没找到清晰的人物姿势，已保留原图轮廓。",
-      );
-    } catch {
-      update(undefined, "姿势识别暂不可用，仍可使用轮廓和叠图。");
-    } finally {
-      clearTimeout(timer);
     }
   }
   function capture(src: string, source: ShotSource, mode: CameraMode) {
@@ -351,10 +354,14 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
       const src = await preparePortrait(f);
       if (id !== seq.current) return;
       if (isRef)
-        await follow({
-          ...(pendingRef.current ?? { subject: profile.subject }),
-          ref: { src, name: "自选参考图", source: "本机参考" },
-        });
+        await follow(
+          {
+            ...(pendingRef.current ?? { subject: profile.subject }),
+            target: undefined,
+            ref: { src, name: "自选参考图", source: "本机参考" },
+          },
+          true,
+        );
       else capture(src, "album", fileIntent.current);
     } catch (e) {
       if (id === seq.current) {
@@ -370,7 +377,6 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
     if (how === "guide") void follow({ subject: "人像", ref: sampleRef }, true);
     return () => {
       seq.current++;
-      lookup.current?.abort();
     };
   }, []);
   useEffect(() => {
@@ -413,7 +419,6 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
               return;
             }
             if (!error && (scene || web)) {
-              lookup.current?.abort();
               setGuide(undefined);
             }
             open(null);
@@ -511,26 +516,15 @@ export function Taking({ how, profile, tone, update, exit }: Props) {
                 />
               </div>
             )}
-            <h2>{guide.name}</h2>
-            <p>
-              {guide.target?.screen
-                ? "按参考图的肩膀和手腕标记安排站位。"
-                : guide.plan.camera + " " + guide.plan.pose}
-            </p>
-            {guide.detecting && (
-              <small role="status">正在本机识别姿势，首次加载约 31 MB…</small>
+            {!camera && (
+              <GuidePreview
+                guide={guide}
+                start={(target) => {
+                  setGuide({ ...guide, target });
+                  start("follow");
+                }}
+              />
             )}
-            {guide.reason && <small role="status">{guide.reason}</small>}
-            {guide.target && !camera && <PoseDemo target={guide.target} />}
-            {ref?.href && (
-              <a href={ref.href} target="_blank" rel="noreferrer">
-                原作与许可
-              </a>
-            )}
-            <button className="primary" onClick={() => start("follow")}>
-              <Scan size={17} />
-              打开相机跟拍
-            </button>
             <button
               className="link"
               onClick={() =>

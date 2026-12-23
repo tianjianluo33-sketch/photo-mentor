@@ -287,3 +287,279 @@
     padding: 0 7px;
   }
 }
+
+.cameraPose {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  cursor: move;
+  user-select: none;
+  overflow: hidden;
+  -webkit-user-select: none;
+}
+.poseFrame {
+  position: relative;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #11182dbd);
+}
+.poseFrame canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.poseControls,
+.poseControls button,
+.poseControls label,
+.poseSources,
+.poseSources button,
+.morePoses summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.poseControls {
+  padding: 0 14px;
+  gap: 13px;
+  font-size: 12px;
+  color: #dbd9ed;
+}
+.poseControls label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+.poseControls input {
+  accent-color: #c5bfff;
+  flex: 1;
+  min-width: 0;
+  width: 4em;
+  max-width: 150px;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+}
+.poseControls button,
+.cameraPresets button {
+  min-height: 38px;
+  background: transparent;
+  font-size: 13px;
+  color: #f5f4ff;
+  padding: 0 4px;
+  border: 0;
+}
+.poseControls button[aria-pressed="true"] {
+  color: #c5bfff;
+  background: #343149;
+}
+.cameraPresets,
+.posePresets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.cameraPresets {
+  margin: 5px 12px;
+}
+.cameraPresets button {
+  background: #222331;
+  border-radius: 10px;
+}
+.poseChoice {
+  display: grid;
+  gap: 9px;
+  width: 100%;
+  text-align: center;
+  min-width: 0;
+}
+.poseChoice small {
+  line-height: 1.5;
+}
+.poseReading {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.poseReading span {
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--line);
+  border-top-color: var(--pri);
+  border-radius: 50%;
+  animation: poseSpin 1.4s linear infinite;
+}
+@keyframes poseSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.morePoses {
+  width: 100%;
+  background: var(--faint);
+  border-radius: 15px;
+}
+.morePoses summary {
+  cursor: pointer;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--pri);
+  list-style: none;
+}
+.morePoses summary::-webkit-details-marker {
+  display: none;
+}
+.morePoses[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.morePoses[open] {
+  padding: 0 9px 9px;
+}
+.poseChoice .morePoses button,
+.poseSources button {
+  font-size: 13px;
+  min-height: 40px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.poseSources {
+  flex-wrap: wrap;
+}
+.poseSources button[aria-pressed="true"],
+.poseSources button.primary {
+  background: var(--ink);
+  color: var(--panel);
+}
+.poseSources button {
+  flex: auto;
+}
+.morePoses .poseSources,
+.cloudConfirm {
+  margin-top: 9px;
+}
+.cloudConfirm {
+  padding: 8px;
+  text-align: left;
+}
+.poseChoice .morePoses .primary {
+  color: var(--panel);
+  background: var(--ink);
+}
+dialog.poseRefDialog {
+  width: min(92vw, 460px);
+  max-height: 92dvh;
+  background: var(--panel);
+}
+.poseRefDialog .stack {
+  gap: 10px;
+  min-width: 0;
+}
+.poseRefDialog .stack > img {
+  max-height: min(34dvh, 315px);
+}
+.poseRefDialog .poseFollow {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 6px 0 8px var(--panel);
+  width: 100%;
+}
+.poseRefDialog .poseChoice .poseMini {
+  background: #22232f;
+  padding: 8px 12px;
+  border-radius: 18px;
+  min-width: 0;
+}
+.poseRefDialog .poseMini .poseStage {
+  height: 132px;
+}
+.poseRefDialog .poseMiniTitle b {
+  color: #e3ddff;
+}
+.poseRefDialog .stack > a {
+  font-size: 12px;
+}
+@media (max-width: 360px) {
+  .poseControls {
+    gap: 6px;
+    padding: 0 7px;
+  }
+  .poseChoice .morePoses button {
+    font-size: 12px;
+    padding: 4px;
+  }
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .poseControls {
+    gap: 4px;
+    padding: 0 4px;
+    font-size: 11px;
+  }
+  .poseControls button,
+  .cameraPresets button {
+    min-height: 30px;
+    font-size: 11px;
+    gap: 3px;
+    padding: 0 2px;
+  }
+  .cameraDeck {
+    min-height: 0;
+    overflow-y: auto;
+    max-height: 100%;
+  }
+  .cameraPresets {
+    grid-template-columns: 1fr 1fr;
+  }
+  .poseControls input {
+    max-height: 26px;
+  }
+}
+@media (max-height: 610px) and (orientation: portrait) {
+  .cameraDeck .poseMini .poseStage {
+    height: 108px;
+  }
+  .poseControls button {
+    min-height: 34px;
+  }
+  .guideText.hasActor {
+    margin-top: 1px;
+    margin-bottom: 1px;
+  }
+}
+
+.cameraTop .cameraPoseHint {
+  display: block;
+  font-weight: 400;
+  color: #bebdce;
+  text-align: center;
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0;
+  margin-top: 2px;
+}
+.cameraTop strong:has(.cameraPoseHint) {
+  text-align: center;
+}
+.poseChoice .posePresets button {
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+.poseRefDialog .poseFollow {
+  margin-top: 4px;
+}
+.poseRefDialog .poseFollow:disabled {
+  opacity: 1;
+  background: var(--faint);
+  color: var(--muted);
+}
+@media (orientation: landscape) and (max-height: 405px) {
+  .cameraTop .cameraPoseHint {
+    display: none;
+  }
+}

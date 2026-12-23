@@ -3,12 +3,14 @@ import simdScript from "@mediapipe/tasks-vision/vision_wasm_internal.js?url";
 import simdWasm from "@mediapipe/tasks-vision/vision_wasm_internal.wasm?url";
 import plainScript from "@mediapipe/tasks-vision/vision_wasm_nosimd_internal.js?url";
 import plainWasm from "@mediapipe/tasks-vision/vision_wasm_nosimd_internal.wasm?url";
-import model from "./pose_landmarker_heavy.task?url";
+import heavyModel from "./pose_landmarker_heavy.task?url";
+import liteModel from "./pose_landmarker_lite.task?url";
 
 // Only the selected still image enters this detector. Share initialization, never photos.
 let pending: Promise<PoseLandmarker> | undefined;
 let release: ReturnType<typeof setTimeout> | undefined;
-async function open() {
+let activeHeavy = false;
+async function open(heavy: boolean) {
   const simd = await FilesetResolver.isSimdSupported();
   return PoseLandmarker.createFromOptions(
     {
@@ -16,7 +18,10 @@ async function open() {
       wasmBinaryPath: simd ? simdWasm : plainWasm,
     },
     {
-      baseOptions: { modelAssetPath: model, delegate: "CPU" },
+      baseOptions: {
+        modelAssetPath: heavy ? heavyModel : liteModel,
+        delegate: "CPU",
+      },
       runningMode: "IMAGE",
       numPoses: 3,
       minPoseDetectionConfidence: 0.52,
@@ -29,13 +34,23 @@ async function open() {
 export async function detectReference(
   image: HTMLImageElement,
   signal: AbortSignal,
+  heavy = false,
 ) {
   signal.throwIfAborted();
   clearTimeout(release);
-  const job = (pending ??= open());
+  if (pending && activeHeavy !== heavy) {
+    void pending.then(
+      (d) => d.close(),
+      () => {},
+    );
+    pending = undefined;
+  }
+  activeHeavy = heavy;
+  const job = (pending ??= open(heavy));
   try {
     const detector = await job;
     signal.throwIfAborted();
+    if (job !== pending) throw new Error("姿势识别已切换");
     return detector.detect(image);
   } catch (error) {
     if (!signal.aborted && pending === job) {

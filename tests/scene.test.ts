@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { createPortraitServer } from "../server/portrait.mjs";
 import {
   analyzeScene,
+  estimatePose,
   editPhoto,
   matchPhotos,
   IncompleteSceneError,
@@ -793,4 +794,88 @@ test("only an incomplete analysis can retry, once, within the same deadline and 
   assert.equal((await request()).status, 502);
   assert.equal((await request()).status, 429);
   assert.deepEqual(calls, [false, true, false, false, true, false]);
+});
+
+test("cloud pose estimation requires explicit consent, validates the still and shares the daily budget", async (t) => {
+  const estimate = {
+    motion: { stance: "正立", left: "腰侧", right: "胸前", torso: 20, gaze: 0 },
+    x: 40,
+    y: 50,
+    size: 74,
+  };
+  let calls = 0;
+  const server = createPortraitServer({
+    env: { OPENAI_API_KEY: "fixture", PORTRAIT_DAILY_CALLS: "1" },
+    poseProvider: async (input) => {
+      calls++;
+      assert.equal(input.photo, photo);
+      return estimate;
+    },
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const post = (body, path = "pose") =>
+    fetch(
+      "http://127.0.0.1:" + server.address().port + "/api/portrait/" + path,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  for (const bad of [
+    { photo },
+    { photo, consent: false },
+    { photo: "https://example.org/image", consent: true },
+    { photo, consent: "true" },
+  ]) {
+    assert.equal((await post(bad)).status, 400);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(await (await post({ photo, consent: true })).json(), {
+    estimate,
+  });
+  assert.equal((await post({ messages: ["怎样拍照？"] }, "chat")).status, 429);
+  assert.equal(calls, 1);
+});
+test("cloud estimation returns only the approximate pose, rejects missing people and out-of-frame guesses", async (t) => {
+  const estimate = {
+    motion: {
+      stance: "半身",
+      left: "耳侧",
+      right: "自然下垂",
+      torso: -25,
+      gaze: 10,
+    },
+    x: 35,
+    y: 50,
+    size: 90,
+  };
+  let result = { ...estimate, unrelated: "extra" };
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const req = JSON.parse(init.body);
+    assert.equal(req.store, false);
+    assert.equal(
+      req.input[0].content.filter((c) => c.type === "input_image").length,
+      1,
+    );
+    assert.equal(req.text.format.name, "reference_pose");
+    return Response.json({
+      output: [
+        { content: [{ type: "output_text", text: JSON.stringify(result) }] },
+      ],
+    });
+  });
+  const run = () =>
+    estimatePose({ key: "fixture", visionModel: "fixture", photo });
+  assert.deepEqual(await run(), estimate);
+  result.x = 150;
+  await assert.rejects(run(), { status: 422 });
+  result.x = 35;
+  result.motion = null;
+  await assert.rejects(run(), { status: 422 });
 });

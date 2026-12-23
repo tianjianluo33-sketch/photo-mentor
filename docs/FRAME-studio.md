@@ -28,18 +28,19 @@ Claude 不接收原片、缩略图、单条历史记录或本地文件。现场�
 1. 在「创意拍摄」拍一张现场照，或从相册选择照片。取景页只显示原始预览和可选九宫格，按下快门时才读取一帧，拍完即释放相机。
 2. 选择「自动」或指定拍摄重点，同意后再分析。可勾选本次重拍后自动分析，在取景页随时关闭。相册图片逐张确认，退出拍摄后不保留授权。
 3. 查看场景观察与光线判断，切换三种拍法。每种都包含机位、主体安排、构图时机、对焦或曝光操作。「相似实拍」会比对原片和图库候选，优先展示主体、环境、取景和光线相近的作品，最多五张。人像还会核对主体人数、室内外以及可模仿的摆位或动作，比如靠窗、手捧花束。三套方案共享结果，相似度相同时优先当前拍法。点开大图可看具体借鉴动作。没有足够相似的作品时保留文字方案和生图入口，也可以手动换关键词。
-4. 在首页「找参考图」或创意拍摄的「相似实拍」点开一张照片，核对作者与许可，点「用这张轮廓带拍」。取景框会优先显示照片中可识别的人物姿势，可切换「火柴人」「轮廓」「叠图」或「关闭」。也可以导入自己的参考图，或在方案里点击「生成参考图」再带拍。
+4. 在首页「找参考图」或创意拍摄的「相似实拍」点开一张照片，核对作者与许可，确认动作后点「使用这个姿势拍摄」。取景框会优先显示照片中可识别的人物姿势，可切换「火柴人」「轮廓」「叠图」或「关闭」。也可以导入自己的参考图，或在方案里点击「生成参考图」再带拍。
 5. 在成片回看页下载 JPEG。照片不包含辅助线。「快速拍照」在拍完后可调色和调整曝光，默认在本机完成。
 6. 「用窗边人像试拍」展示标有教学示例的预置方案。连接后端后也可选择使用 AI 重新分析样片。
 
-## 火柴人带拍
+## 姿势带拍
 
-- 选中照片后，浏览器从已打开的大图生成临时副本，在本机提取一次人体关节。首次使用会加载约 31 MB 的模型和适用于当前设备的 WASM 运行库。关闭页面后，照片和关节坐标不会写入偏好记录。仍然只在按快门时读取相机画面。
-- 取景框按原图比例显示对位线，手腕用橙点标注。只展示一个主要人物。画面外的腿脚会省略，手腕可见但手肘略超出边缘时以虚线标出估计的部分。风景、严重遮挡或加载失败时可继续使用原图轮廓和半透明叠图。
-- 下方示范可左右旋转、上下调整视角、双指缩放，放大后支持分步、慢放与镜像。模型使用固定的成人肢体比例。深度、转身后的外观和从起始姿势到目标姿势的过程都是估计。旋转和镜像不移动取景框里的对位线。按书本按钮可收起示范。
-- 没有选用图片时，支持的单人人像方案可用同一次分析返回的站姿、手部位置和头部朝向生成 3D 示范。只有选定参考图才能按图上位置显示对位线。旧版方案没有动作数据时仍可查看文字指导。
+- 从首页「姿势带拍」体验示范，也可以在创意拍摄方案、相似实拍、找参考图或相册参考图中选择动作。适用的人像方案可直接驱动 3D 火柴人，即使没有生成图片，也会把模型投影到取景框。拍摄前可以旋转预览、镜像、慢放或分步查看。
+- 打开网络大图后，在本机识别选中的静态照片。默认按需加载约 5.8 MB 的 Lite 模型和 WASM 运行库。按「换姿势 · 重新识别」可选「精细识别」加载约 31 MB 的 Heavy 模型。选择 AI 生成图后，可以切换「参考图动作」和「方案动作」。一旦进入相机，模型固定为选中的姿势，后续识别不会改掉这次取景。
+- 相机里默认是半透明 3D 火柴人。单指移动，双指缩放，用「镜像」「透明度」「复位」调整。下方模特可以独立旋转。只在按快门时读取摄像头画面，保存的照片不含模型。关闭引导或切换叠图不会改变原始照片。
+- 自动提取只展示一个主要人物，关节深度和动作过程为估计。手肘略超出画面时会估算部分手臂，明显缺失的腿脚省略。多人、严重遮挡、静物或加载失败时可以手选姿势或用原图叠图。WebGL 不可用时提供人体对位线。
+- 仅当用户点「AI 推测」且选择「同意并推测姿势」后，浏览器才向 `POST /api/portrait/pose` 发送一张最长边 1024 像素的参考图 JPEG。服务用 OpenAI 估计姿势及大致位置，不创建照片票据。结果标记为「AI 推测」，共用已有 AI 额度。关闭页面后姿势、照片均不写入偏好记录。
 
-使用 [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) 的 [Heavy 模型](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Heavy)，文件为[原始 float16 版本 1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task)，SHA-256 为 `64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b`。3D 演示使用 Three.js，许可见 [pose-license.txt](../public/pose-license.txt)。
+默认 [Lite 模型](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task) 的 SHA-256 为 `59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a`。精细识别使用 [MediaPipe Pose Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker) 的 [Heavy 模型](https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Heavy)，文件为[原始 float16 版本 1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/1/pose_landmarker_heavy.task)，SHA-256 为 `64437af838a65d18e5ba7a0d39b465540069bc8aae8308de3e318aad31fcbc7b`。3D 演示使用 Three.js，许可见 [pose-license.txt](../public/pose-license.txt)。
 
 ## 数据与服务
 

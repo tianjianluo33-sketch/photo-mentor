@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PoseDemo } from "./poses/PoseDemo";
+import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
+import type { Target } from "./poses/body";
 import { ClaudeIdeas } from "./Claude";
-import { planTarget } from "./poses/plan";
+import { ideaTarget } from "./poses/plan";
 import {
   Camera,
   Scan,
@@ -43,7 +44,12 @@ export type Shot = {
   source: ShotSource;
   demo?: boolean;
 };
-export type Selection = { idea?: Idea; subject: Subject; ref?: Reference };
+export type Selection = {
+  target?: Target;
+  idea?: Idea;
+  subject: Subject;
+  ref?: Reference;
+};
 
 type Props = {
   shot: Shot;
@@ -147,10 +153,10 @@ export function CreativeReview({
   const idea = analysis?.ideas[selected];
   const model = useMemo(
     () =>
-      analysis?.subject === "人像" && idea?.motion
-        ? planTarget(idea.motion)
+      analysis?.subject === "人像" && idea
+        ? ideaTarget(idea, shot.source === "user")
         : undefined,
-    [analysis, idea],
+    [analysis, idea, shot.source],
   );
   const subject = analysis?.subject ?? profile.subject;
   const choice = { idea, subject };
@@ -160,6 +166,7 @@ export function CreativeReview({
     demo && selected === 0
       ? "./portrait-example/window-portrait.webp"
       : generated[selected];
+  const pose = usePose(src, model, [ticket.current, selected, !!src].join("-"));
   function cancel() {
     req.current?.abort();
     req.current = null;
@@ -438,7 +445,9 @@ export function CreativeReview({
           large={prefersLarge(profile)}
           useRefImage={(ref) => follow({ ...choice, ref })}
         />
-        {model && <PoseDemo target={model} />}
+        {!src && subject === "人像" && (
+          <PoseChoice key={selected} pose={pose} />
+        )}
         <div className="ideaCard stack">
           <div className="row between">
             <strong>{idea.why}</strong>
@@ -492,11 +501,14 @@ export function CreativeReview({
               <figcaption>{demo ? "配套教学样片" : "AI 生成参考图"}</figcaption>
             </figure>
           )}
+          {src && <PoseChoice key={selected} pose={pose} />}
           <div className="row actions">
             <button
               className="primary"
+              disabled={!!pose.busy && !pose.target}
               onClick={() =>
                 follow({
+                  target: pose.target,
                   ...choice,
                   ref: src
                     ? {
@@ -510,7 +522,7 @@ export function CreativeReview({
               }
             >
               <Scan size={18} />
-              {src ? "跟着轮廓拍" : "按这个方案拍"}
+              {followLabel(pose)}
             </button>
             {!demo && !src && (
               <button

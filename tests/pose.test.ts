@@ -1,3 +1,4 @@
+import { place, pivot, homePosition } from "../src/studio/poses/layout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,6 +10,10 @@ import {
 } from "../src/studio/poses/body.ts";
 import {
   alignMotion,
+  ideaTarget,
+  manualTarget,
+  presets,
+  validEstimate,
   gestures,
   planTarget,
   validMotion,
@@ -145,4 +150,63 @@ test("fixed-length 3D limbs stay connected through every phase, including raised
       }
     }
   }
+});
+
+test("plans without a reference project the full figure onto an upright or landscape viewfinder", () => {
+  const target = ideaTarget({
+    motion: standing,
+    pose: "站直",
+    stop: "人物靠右侧三分线",
+  })!;
+  assert.equal(target.screen, undefined);
+  for (const ratio of [0.56, 0.75, 1, 1.78]) {
+    const aligned = place(target, ratio);
+    const { image, width, height } = aligned.screen;
+    assert.ok(image.head![0] / width > 0.55);
+    assert.ok(image.la && image.ra && image.lw && image.rw);
+    for (const point of Object.values(image)) {
+      assert.ok(
+        point[0] > 0 && point[0] < width && point[1] > 0 && point[1] < height,
+      );
+    }
+    assert.ok(pivot(aligned).every((v) => v >= 0 && v <= 1));
+    assert.ok(aligned.heightCm > 100);
+  }
+});
+test("selected photo landmarks survive perspective and aspect changes, keeping depths separate", () => {
+  const original = photo(person())!;
+  for (const ratio of [0.56, 1.33, 2]) {
+    const aligned = place(original, ratio);
+    const { width, height, image } = aligned.screen;
+    for (const joint of ["ls", "rs", "lw", "rw", "la", "ra", "head"] as const) {
+      const [x, y] = aligned.body[joint]!;
+      const pixels = height / aligned.heightCm;
+      assert.ok(Math.abs(width / 2 + pixels * x - image[joint]![0]) < 0.001);
+      assert.ok(Math.abs(height / 2 - pixels * y - image[joint]![1]) < 0.001);
+    }
+  }
+});
+test("manual fallback is deliberate and uses a distinct pose, not a fake photo match", () => {
+  assert.equal(ideaTarget({ pose: "花瓶", stop: "左边" }), undefined);
+  for (const [i] of presets.entries()) {
+    const t = manualTarget(i);
+    assert.equal(t.label, "手选姿势");
+    assert.equal(t.screen, undefined);
+    assert.ok(place(t, 0.75).body.head);
+  }
+  const initial = homePosition();
+  initial.alpha = 1;
+  assert.notEqual(homePosition().alpha, 1);
+  assert.equal(
+    ideaTarget({ pose: "空着的手轻托下巴", stop: "留白" }, true)?.label,
+    "自拍示意",
+  );
+});
+test("estimated posing and framing must be finite and plausible", () => {
+  const e = { motion: standing, x: 55, y: 50, size: 80 };
+  assert.ok(validEstimate(e));
+  assert.ok(!validEstimate({ ...e, x: 105 }));
+  assert.ok(!validEstimate({ ...e, y: 0.2 }));
+  assert.ok(!validEstimate({ ...e, size: 0 }));
+  assert.ok(!validEstimate({ ...e, motion: { ...standing, torso: 98 } }));
 });

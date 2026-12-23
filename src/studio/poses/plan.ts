@@ -152,3 +152,77 @@ export function planTarget(m: Motion): Target {
     ],
   };
 }
+
+export const presets = [
+  ["自然站立", "正立", -15, 0, "自然下垂", "腰侧"],
+  ["侧身回望", "正立", 65, 5, "自然下垂", "耳侧"],
+  ["半身捧杯", "半身", -22, 0, "胸前", "胸前"],
+  ["托腮", "半身", 15, 0, "下巴", "腹前"],
+  ["向前走", "迈步", 30, 15, "腰侧", "自然下垂"],
+  ["坐姿", "坐姿", -40, -20, "腹前", "腹前"],
+] as const;
+export function manualTarget(index: number): Target {
+  const [, stance, torso, gaze, left, right] = presets[index];
+  return {
+    ...planTarget({ stance, torso, gaze, left, right }),
+    label: "手选姿势",
+  };
+}
+export function ideaTarget(
+  idea: { motion?: Motion | null; stop: string; pose: string },
+  selfie = false,
+): Target | undefined {
+  let m = idea.motion;
+  if (!m && selfie) {
+    const text = idea.pose;
+    const free = /脸颊/.test(text)
+      ? "耳侧"
+      : /下巴$|托下巴/.test(text)
+        ? "下巴"
+        : /搭肩膀/.test(text)
+          ? "胸前"
+          : /原来的物品/.test(text)
+            ? "腹前"
+            : "自然下垂";
+    m = {
+      stance: "半身",
+      torso: /左肩稍靠前/.test(text) ? -20 : /右肩稍靠前/.test(text) ? 20 : 0,
+      gaze: /画面右侧/.test(text) ? 30 : /画面左侧/.test(text) ? -30 : 0,
+      left: free,
+      right: "握手机",
+    };
+  }
+  if (!m || !validMotion(m)) return;
+  const x =
+    /(?:人[物像]?|身体|脸|主体|眼睛).{0,5}(?:靠|在|居|偏|放|于)右|右侧?三分/.test(
+      idea.stop,
+    )
+      ? 2 / 3
+      : /(?:人[物像]?|身体|脸|主体|眼睛).{0,5}(?:靠|在|居|偏|放|于)左|左侧?三分/.test(
+            idea.stop,
+          )
+        ? 1 / 3
+        : 0.5;
+  const target = planTarget(m);
+  if (selfie) target.tips[1] = idea.pose;
+  return {
+    ...target,
+    label: selfie ? "自拍示意" : "方案动作",
+    framing: { x, y: 0.5, size: 0.86 },
+  };
+}
+export function validEstimate(v: {
+  motion: Motion;
+  x: number;
+  y: number;
+  size: number;
+}) {
+  return (
+    !!v &&
+    validMotion(v.motion) &&
+    [v.x, v.y, v.size].every(
+      (n) => Number.isInteger(n) && n >= 0 && n <= 100,
+    ) &&
+    v.size >= 10
+  );
+}

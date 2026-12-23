@@ -164,7 +164,7 @@ function SunsetLight({ moving, dark }: { moving: boolean; dark: boolean }) {
 
 const tools = [
   ["web", Globe, "找参考图"],
-  ["guide", Scan, "轮廓带拍"],
+  ["guide", Scan, "姿势带拍"],
   ["learn", BookOpen, "摄影练习"],
   ["buddy", MessageCircleMore, "拍摄伙伴"],
 ] as const;
