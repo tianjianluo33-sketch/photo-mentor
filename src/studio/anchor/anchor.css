@@ -1,0 +1,299 @@
+.cameraScreen.anchorCam {
+  --amber: #ff9940;
+  --highlight: var(--amber);
+  --line: #fffdf9;
+  background: #151412;
+  color: #fff;
+}
+.cameraScreen.anchorCam[data-settled="true"] {
+  --highlight: #69ebba;
+  --line: var(--highlight);
+}
+.anchorCam .cameraTop {
+  padding: 0 16px 4px 8px;
+  gap: 6px;
+}
+.anchorCam .cameraTop strong {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0.02em;
+}
+.anchorCam strong svg,
+.anchorCam .anchorSettings button[aria-pressed="true"] {
+  color: var(--amber);
+}
+.anchorCam .cameraTop .glass {
+  background: none;
+  border: 0;
+}
+.anchorCam .anchorToggle {
+  font-size: 14px;
+  font-weight: 500;
+}
+.anchorToggle i {
+  background: #5c5954;
+  width: 33px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 20px;
+}
+.anchorToggle i:before {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.anchorToggle[aria-checked="true"] i {
+  background: var(--amber);
+}
+.anchorToggle[aria-checked="true"] i:before {
+  transform: translateX(13px);
+}
+.anchorCam .cameraStage {
+  background: #0c0c0b;
+}
+.anchorCam .cameraBar {
+  padding: 14px 11% 15px;
+}
+.anchorCam .cameraBar .glass {
+  width: 49px;
+  min-height: 49px;
+  background: #ffffff18;
+  border: none;
+}
+.anchorCam .anchorRef {
+  width: 46px;
+  height: 55px;
+  overflow: hidden;
+  border: 1.5px solid #ffffff9e;
+  border-radius: 12px;
+  background: #ffffff0d;
+}
+.anchorCam .anchorRef img {
+  object-fit: cover;
+  width: 100%;
+  height: 100%;
+}
+.anchorCam .shutter {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  color: var(--highlight);
+  border: 2.5px solid #ffffff94;
+  padding: 5px;
+}
+.anchorCam .shutter svg {
+  width: calc(100% + 7px);
+  height: calc(100% + 7px);
+  position: absolute;
+  left: -3.5px;
+  top: -3.5px;
+  transform: rotate(-90deg);
+}
+.anchorCam .anchorPlane {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.anchorCam .anchorPlane > svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.4px #2416059e);
+}
+.anchorCam .anchorContour {
+  stroke: var(--line);
+  transition: stroke 0.15s;
+}
+.anchorCam .anchorCorners {
+  position: absolute;
+  width: 82%;
+  height: 82.8%;
+  opacity: 0.92;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #17110980);
+}
+.anchorCam .anchorCorners i {
+  position: absolute;
+  width: 19px;
+  height: 19px;
+  border: solid var(--highlight);
+  border-width: 2px 0 0 2px;
+  border-radius: 9px 0 0;
+}
+.anchorCam .anchorCorners i:nth-child(2) {
+  right: 0;
+  transform: rotate(90deg);
+}
+.anchorCam .anchorCorners i:nth-child(3) {
+  right: 0;
+  bottom: 0;
+  transform: rotate(180deg);
+}
+.anchorCam .anchorCorners i:nth-child(4) {
+  bottom: 0;
+  transform: rotate(-90deg);
+}
+.anchorCam .anchorLock,
+.anchorCam .anchorHint {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 30px;
+  white-space: nowrap;
+  background: #141311ba;
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 520;
+  color: #fff;
+}
+.anchorCam .anchorLock {
+  top: 11px;
+  left: 11px;
+  padding: 8px 11px;
+  font-size: 12px;
+  min-height: 32px;
+  gap: 4px;
+}
+.anchorCam .anchorLock:after {
+  content: "";
+  position: absolute;
+  inset: -6px -3px;
+}
+.anchorCam .anchorHint {
+  pointer-events: none;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+}
+.anchorCam .anchorHint svg,
+.anchorCam .anchorSight {
+  color: var(--highlight);
+  stroke-width: 2.2;
+}
+.anchorCam .anchorShade {
+  position: absolute;
+  inset: 0;
+  background: #0007;
+  z-index: 6;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+}
+.anchorCam .anchorSettings {
+  width: min(100%, 490px);
+  max-height: 88dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 26px 26px 0 0;
+  padding: 10px 20px max(22px, env(safe-area-inset-bottom));
+  background: #211f1d;
+  color: white;
+}
+.anchorSettings header,
+.anchorInfo,
+.anchorPresets,
+.anchorTools {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.anchorSettings header {
+  justify-content: space-between;
+}
+.anchorSettings header button {
+  min-width: 44px;
+}
+.anchorInfo {
+  gap: 17px;
+  margin: 6px 0 16px;
+}
+.anchorInfo img {
+  width: 36%;
+  max-height: 29dvh;
+  object-fit: contain;
+  border-radius: 10px;
+  flex: none;
+}
+.anchorSettings p {
+  color: #e1deda;
+  font-size: 14px;
+}
+.anchorSettings .anchorInfo button {
+  margin-top: 7px;
+  color: var(--amber);
+  font-weight: 600;
+}
+.anchorTools,
+.anchorPresets {
+  flex-wrap: wrap;
+  border-top: 1px solid #ffffff1f;
+  padding: 12px 0;
+  gap: 5px 10px;
+}
+.anchorTools button,
+.anchorPresets button {
+  font-size: 14px;
+  min-height: 44px;
+  padding: 0 9px;
+}
+.anchorPresets button {
+  border-radius: 22px;
+  background: #ffffff10;
+  padding: 0 14px;
+}
+.anchorNotes p {
+  margin: 5px 0;
+  color: #c7c4c0;
+}
+.outlinePreview {
+  overflow: hidden;
+  background: #242321;
+  border-radius: 16px;
+  display: grid;
+  justify-items: center;
+}
+.outlinePreview svg {
+  display: block;
+  width: 100%;
+  height: clamp(160px, 28dvh, 300px);
+}
+@media (orientation: landscape) and (max-height: 530px) {
+  .anchorCam .cameraTop {
+    padding: 0 6px;
+  }
+  .anchorCam .cameraTop strong {
+    font-size: 14px;
+  }
+  .anchorCam .cameraTop strong svg {
+    display: none;
+  }
+  .anchorCam .cameraBar {
+    padding: 8px 5%;
+  }
+  .anchorCam .anchorHint {
+    bottom: 8px;
+    padding: 7px 12px;
+  }
+  .anchorCam .anchorSettings {
+    max-height: 98dvh;
+  }
+}
+@media (max-width: 350px) {
+  .anchorCam .anchorHint {
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+}

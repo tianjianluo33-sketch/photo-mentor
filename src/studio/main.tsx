@@ -473,7 +473,11 @@ function Preferences({
 function Studio() {
   const { dark, moving, controls } = useDisplay();
   const [place, selectPlace] = useState(cities[0]);
-  const [now, set] = useState<Screen>("home");
+  const [now, set] = useState<Screen>(() =>
+    new URLSearchParams(location.search).get("camera") === "outline"
+      ? "guide"
+      : "home",
+  );
   const [{ profile: p, tone }, replace] = useState(read);
   const [warning, warn] = useState("");
   const [rev, change] = useState(0);

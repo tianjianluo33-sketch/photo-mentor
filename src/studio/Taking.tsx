@@ -29,7 +29,6 @@ import {
   priority,
   recipes,
   renderPhoto,
-  trace,
   type Profile,
   type Guide,
 } from "./vision";
@@ -39,21 +38,16 @@ import type { Target } from "./poses/body";
 import { ModelPanel, ModelStrip } from "./poses/ModelScreen";
 import { useModelGuide, type ModelGuide } from "./poses/useModelGuide";
 import { planTarget } from "./poses/plan";
+import { windowPortrait } from "./anchor/contour";
 import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
 
 export type Entry = "quick" | "creative" | "sample" | "file" | "web" | "guide";
 const sample = "./portrait-example/window-scene.webp";
 const sampleRef: Reference = {
-  src: "./portrait-example/window-portrait.webp",
+  src: sample,
   source: "教学样片",
   name: "捧杯人像",
-  target: planTarget({
-    stance: "半身",
-    torso: -36,
-    gaze: 0,
-    left: "胸前",
-    right: "胸前",
-  }),
+  target: windowPortrait(),
   plan: {
     camera: "手机与眼睛同高，向右挪一步，让木条离开头顶。",
     pose: "肩膀朝窗，杯子捧到胸前，回头看镜头，轻轻笑一下。",
@@ -315,13 +309,16 @@ function GuidePreview({
   guide: Guidance;
   start: (target?: Target) => void;
 }) {
-  const pose = usePose(guide.ref?.src, guide.target);
+  const pose = usePose(
+    guide.instant ? undefined : guide.ref?.src,
+    guide.target,
+  );
   return (
     <>
       <h2>{guide.name}</h2>
       <p>
         {pose.target?.screen
-          ? "拖动模特查看角度，确认后按同一姿势取景。"
+          ? "打开相机，拖动轮廓到想让人站的位置，松手锁定。"
           : guide.plan.camera + " " + guide.plan.pose}
       </p>
       <PoseChoice pose={pose} />
@@ -344,7 +341,11 @@ function GuidePreview({
 export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
   const model = useModelGuide();
   const [camera, open] = useState<CameraMode | null>(
-    how === "creative" || how === "quick" ? how : null,
+    how === "guide"
+      ? "follow"
+      : how === "creative" || how === "quick"
+        ? how
+        : null,
   );
   const [quick, quickMode] = useState(how === "quick");
   const [web, browse] = useState(how === "web");
@@ -353,7 +354,18 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
       ? { id: 0, src: sample, source: "album", demo: true }
       : null,
   );
-  const [guide, setGuide] = useState<Guidance>();
+  const [guide, setGuide] = useState<Guidance | undefined>(() =>
+    how === "guide"
+      ? {
+          instant: true,
+          canPose: true,
+          name: sampleRef.name,
+          plan: sampleRef.plan!,
+          ref: sampleRef,
+          target: sampleRef.target,
+        }
+      : undefined,
+  );
   const [result, finish] = useState<Draft | null>(null);
   const [previous, keep] = useState<Draft | null>(null);
   const unsavedScene =
@@ -513,8 +525,6 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
       const ref = s.ref;
       const image = ref ? await loadPhoto(ref.src) : undefined;
       if (id !== seq.current) return;
-      const overlay =
-        ref && image ? { ...ref, outline: trace(image) } : undefined;
       // A concrete reference owns the pose. A previous idea may describe
       // a different person or action and must not fill missing landmarks.
       const external = ref && !ref.plan;
@@ -524,7 +534,8 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
           ? "参考图带拍"
           : (s.idea?.title ?? ref?.name ?? "姿势带拍"),
         plan: ref ? (ref.plan ?? manualGuide) : (s.idea ?? manualGuide),
-        ref: overlay,
+        ref:
+          ref && image ? { ...ref, target: s.target ?? ref.target } : undefined,
         canPose: s.subject === "人像",
         target:
           s.target ??
@@ -612,7 +623,6 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
   useEffect(() => {
     if (how === "file" && navigator.userActivation?.isActive)
       upload("creative");
-    if (how === "guide") void follow({ subject: "人像", ref: sampleRef }, true);
     return () => {
       seq.current++;
     };
@@ -649,6 +659,12 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
           busy={busy}
           onShutter={(src, source) => capture(src, source, camera)}
           onAlbum={() => upload(camera)}
+          onImport={() => {
+            model.stop();
+            open(null);
+            importRef(chosen.current ?? { subject: "人像" });
+          }}
+          onPose={(target) => setGuide((g) => g && { ...g, target })}
           onMode={(mode) => {
             allow(false);
             open(mode);
@@ -788,7 +804,14 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
               <GuidePreview
                 guide={guide}
                 start={(target) => {
-                  setGuide({ ...guide, target });
+                  setGuide({
+                    ...guide,
+                    target,
+                    ref: guide.ref && {
+                      ...guide.ref,
+                      target: guide.ref.target ?? target,
+                    },
+                  });
                   start("follow");
                 }}
               />

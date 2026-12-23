@@ -1,21 +1,9 @@
 import { useEffect, useRef, useState, useMemo } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Grid3x3,
-  Images,
-  BookOpen,
-  SwitchCamera,
-  X,
-} from "lucide-react";
+import { Grid3x3, Images, SwitchCamera, X } from "lucide-react";
 import { canvas, dimensions, type Guide, type Source } from "./vision";
 import type { Reference } from "./References";
 import type { Target } from "./poses/body";
-import { CameraPose, PoseControls } from "./poses/CameraPose";
-import { homePosition } from "./poses/layout";
-import { manualTarget, presets } from "./poses/plan";
-import { PoseDemo } from "./poses/PoseDemo";
-import { ModelEntry, ModelStrip } from "./poses/ModelScreen";
+import { FollowCamera } from "./anchor/FollowCamera";
 import type { ModelGuide } from "./poses/useModelGuide";
 import {
   FrameEntry,
@@ -32,12 +20,18 @@ export type CameraMode = "creative" | "quick" | "follow";
 export type Guidance = {
   name: string;
   canPose?: boolean;
+  instant?: boolean;
   plan: Guide;
-  ref?: Reference & { outline: string };
+  ref?: Reference;
   target?: Target;
 };
 
-export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
+export function stillJPEG(
+  src: Source,
+  limit = 2160,
+  quality = 0.94,
+  mirror = false,
+) {
   const [w, h] = dimensions(src);
   if (!w || !h) throw Error("请等取景画面出现。");
   const f = Math.min(1, limit / Math.max(w, h));
@@ -45,6 +39,10 @@ export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
     Math.max(1, Math.round(w * f)),
     Math.max(1, Math.round(h * f)),
   );
+  if (mirror) {
+    ctx.translate(ctx.canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.canvas.height);
   return ctx.canvas.toDataURL("image/jpeg", quality);
 }
@@ -61,6 +59,8 @@ type Props = {
   onMode: (m: CameraMode) => void;
   onShutter: (src: string, source: Lens) => void;
   onAlbum: () => void;
+  onImport: () => void;
+  onPose: (target: Target) => void;
 };
 
 export function CameraView({
@@ -75,32 +75,17 @@ export function CameraView({
   onMode,
   onShutter,
   onAlbum,
+  onImport,
+  onPose,
 }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [lens, flip] = useState(initialLens);
   const [ready, setReady] = useState(false);
   const [grid, toggleGrid] = useState(true);
   const [ratio, resize] = useState(0.75);
-  const [chosen, setOverlay] = useState<"火柴人" | "轮廓" | "叠图" | "关闭">();
-  const [manualStep, go] = useState<number>();
-  const [instructions, showInstructions] = useState(true);
   const [error, note] = useState("");
   const close = useRef(onClose);
   close.current = onClose;
-  const ref = guide?.ref;
-  const [adjust, change] = useState(() => ({
-    ...homePosition(),
-    mirror: model.session?.mirror ?? false,
-  }));
-  const [manual, setManual] = useState<Target | undefined>(
-    model.session?.target,
-  );
-  const [picking, pick] = useState(false);
-  const target = manual ?? guide?.target;
-  const overlay = chosen ?? (target ? "火柴人" : ref ? "叠图" : "关闭");
-  const showing = !!target && overlay === "火柴人";
-  useEffect(() => model.reflect(adjust.mirror), [adjust.mirror]);
-  const step = manualStep ?? (target ? 1 : 0);
   const actualLens = useRef<Lens>(lens);
   const stream = ready
     ? (video.current?.srcObject as MediaStream | null)
@@ -236,12 +221,60 @@ export function CameraView({
       release();
     };
   }, [lens, suspended, enhanced, generation]);
-  const lines = guide && [
-    guide.plan.camera,
-    guide.plan.pose,
-    guide.plan.stop,
-    guide.plan.settings,
-  ];
+  const front = actualLens.current === "user";
+  const mirrored = mode === "follow" && front;
+  const image = (
+    <video
+      style={mirrored ? { transform: "scaleX(-1)" } : cropStyle(framing.crop)}
+      ref={video}
+      muted
+      playsInline
+      autoPlay
+      aria-label="本机相机取景"
+      onResize={(e) => {
+        const v = e.currentTarget;
+        if (v.videoHeight) resize(v.videoWidth / v.videoHeight);
+      }}
+    />
+  );
+  function shoot() {
+    try {
+      // Encode only the video. On the selfie lens the finished portrait
+      // has exactly the same handedness as the mirrored guide and preview.
+      onShutter(
+        framing.crop.size === 1
+          ? stillJPEG(video.current!, 2160, 0.94, mirrored)
+          : framedJPEG(video.current!, framing.crop),
+        actualLens.current,
+      );
+    } catch {
+      note("未能拍照，请等画面稳定后再试。");
+    }
+  }
+  function changeLens() {
+    setReady(false);
+    requestZoom(false);
+    flip(lens === "user" ? "environment" : "user");
+  }
+  if (mode === "follow" && guide)
+    return (
+      <FollowCamera
+        model={model}
+        guide={guide}
+        video={video}
+        image={image}
+        track={track}
+        front={front}
+        ratio={ratio}
+        error={error}
+        locked={locked}
+        onClose={() => onClose()}
+        onImport={onImport}
+        onPose={onPose}
+        onSwitch={changeLens}
+        onShoot={shoot}
+      />
+    );
   return (
     <section
       className="cameraScreen"
@@ -271,12 +304,7 @@ export function CameraView({
             FRAME
           </strong>
         ) : (
-          <strong>
-            {guide?.name ?? "创意拍摄"}
-            {showing && (
-              <small className="cameraPoseHint">单指移动 · 双指缩放</small>
-            )}
-          </strong>
+          <strong>创意拍摄</strong>
         )}
         <button
           className="glass"
@@ -304,70 +332,14 @@ export function CameraView({
             width: "min(100cqw, calc(100cqh * " + ratio + "))",
           }}
         >
-          <video
-            style={cropStyle(framing.crop)}
-            ref={video}
-            muted
-            playsInline
-            autoPlay
-            aria-label="本机相机取景"
-            onResize={(e) => {
-              const v = e.currentTarget;
-              if (v.videoHeight) resize(v.videoWidth / v.videoHeight);
-            }}
-          />
+          {image}
           {ready && grid && <span className="rules" />}
-          {ready && showing && (
-            <CameraPose
-              target={target}
-              ratio={ratio}
-              value={adjust}
-              change={change}
-            />
-          )}
-          {ready && ref && (overlay === "轮廓" || overlay === "叠图") && (
-            <img
-              className={"ghost " + (overlay === "叠图" ? "faint" : "")}
-              crossOrigin="anonymous"
-              referrerPolicy="no-referrer"
-              src={overlay === "轮廓" ? ref.outline : ref.src}
-              alt="参考辅助线"
-            />
-          )}
           {ready && framing.open && <TargetBox f={framing} />}
         </div>
         {!ready && <p role="status">正在连接相机…</p>}
-        {showing && (
-          <ModelEntry
-            onOpen={() => showInstructions(true)}
-            target={target}
-            mirror={adjust.mirror}
-            guide={model}
-          />
-        )}
       </div>
       <div className="cameraDeck">
         {error && <small role="alert">{error}</small>}
-        {picking && (
-          <div className="cameraPresets" aria-label="选择示范姿势">
-            {presets.map(([label], i) => (
-              <button
-                key={label}
-                onClick={() => {
-                  setManual(manualTarget(i));
-                  change(homePosition());
-                  pick(false);
-                  setOverlay("火柴人");
-                  showInstructions(true);
-                  go(1);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        {showing && <PoseControls value={adjust} change={change} />}
         {framing.open ? (
           <FrameDeck
             f={framing}
@@ -381,30 +353,6 @@ export function CameraView({
                 : undefined
             }
           />
-        ) : guide && !instructions ? null : showing && model.frame ? (
-          <ModelStrip guide={model} />
-        ) : guide && lines ? (
-          <div
-            className={"guideText" + (showing && step === 1 ? " hasActor" : "")}
-          >
-            <button onClick={() => go((step + 3) % 4)} aria-label="上一步">
-              <ChevronLeft />
-            </button>
-            {target && showing && step === 1 ? (
-              <PoseDemo target={target} compact mirrored={adjust.mirror} />
-            ) : (
-              <div aria-live="polite">
-                <b>
-                  {step + 1}/4 ·{" "}
-                  {["调整机位", "安排主体", "确定构图", "拍摄参数"][step]}
-                </b>
-                {lines[step]}
-              </div>
-            )}
-            <button onClick={() => go((step + 1) % 4)} aria-label="下一步">
-              <ChevronRight />
-            </button>
-          </div>
         ) : (
           <div className="shotHint">
             {mode === "quick" ? (
@@ -419,30 +367,17 @@ export function CameraView({
         <div className="cameraBar">
           <button
             className="glass"
-            aria-label={guide ? "跟拍步骤" : "从相册选择"}
-            aria-pressed={guide ? instructions : undefined}
+            aria-label="从相册选择"
             disabled={locked}
-            onClick={guide ? () => showInstructions(!instructions) : onAlbum}
+            onClick={onAlbum}
           >
-            {guide ? <BookOpen size={21} /> : <Images size={21} />}
+            <Images size={21} />
           </button>
           <button
             className="shutter"
             aria-label={mode === "creative" ? "拍下现场" : "按快门"}
             disabled={!ready || locked}
-            onClick={() => {
-              try {
-                // Capture never waits for a live recommendation.
-                onShutter(
-                  framing.crop.size === 1
-                    ? stillJPEG(video.current!)
-                    : framedJPEG(video.current!, framing.crop),
-                  actualLens.current,
-                );
-              } catch {
-                note("未能拍照，请等画面稳定后再试。");
-              }
-            }}
+            onClick={shoot}
           >
             <span />
             {framing.open && <ShutterProgress f={framing} />}
@@ -451,68 +386,30 @@ export function CameraView({
             className="glass"
             disabled={locked}
             aria-label="切换镜头"
-            onClick={() => {
-              setReady(false);
-              requestZoom(false);
-              flip(lens === "user" ? "environment" : "user");
-            }}
+            onClick={changeLens}
           >
             <SwitchCamera />
           </button>
         </div>
-        {mode !== "follow" ? (
-          <div className="cameraModes">
-            <button
-              aria-pressed={mode === "quick"}
-              onClick={() => onMode("quick")}
-            >
-              快速拍照
-            </button>
-            <button
-              aria-pressed={mode === "creative"}
-              disabled={!!framing.busy}
-              onClick={() => {
-                releaseAdjustments();
-                onMode("creative");
-              }}
-            >
-              创意拍摄
-            </button>
-          </div>
-        ) : guide && (target || ref || guide.canPose) ? (
-          <div className="cameraModes">
-            <button
-              aria-pressed={overlay === "火柴人"}
-              onClick={() => {
-                if (!target) {
-                  pick((v) => !v);
-                  return;
-                }
-                setOverlay("火柴人");
-                showInstructions(true);
-                go(1);
-              }}
-            >
-              火柴人
-            </button>
-            {(ref
-              ? (["轮廓", "叠图", "关闭"] as const)
-              : (["关闭"] as const)
-            ).map((o) => (
-              <button
-                key={o}
-                aria-pressed={overlay === o}
-                onClick={() => {
-                  pick(false);
-                  model.stop();
-                  setOverlay(o);
-                }}
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-        ) : null}
+
+        <div className="cameraModes">
+          <button
+            aria-pressed={mode === "quick"}
+            onClick={() => onMode("quick")}
+          >
+            快速拍照
+          </button>
+          <button
+            aria-pressed={mode === "creative"}
+            disabled={!!framing.busy}
+            onClick={() => {
+              releaseAdjustments();
+              onMode("creative");
+            }}
+          >
+            创意拍摄
+          </button>
+        </div>
       </div>
     </section>
   );

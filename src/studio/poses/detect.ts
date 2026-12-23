@@ -10,8 +10,9 @@ import liteModel from "./pose_landmarker_lite.task?url";
 // canvas when the browser cannot run the separate video worker.
 let pending: Promise<PoseLandmarker> | undefined;
 let release: ReturnType<typeof setTimeout> | undefined;
-let activeHeavy = false;
-async function open(heavy: boolean) {
+let activeHeavy = false,
+  activeMask = false;
+async function open(heavy: boolean, mask: boolean) {
   const simd = await FilesetResolver.isSimdSupported();
   return PoseLandmarker.createFromOptions(
     {
@@ -27,7 +28,7 @@ async function open(heavy: boolean) {
       numPoses: 3,
       minPoseDetectionConfidence: 0.52,
       minPosePresenceConfidence: 0.55,
-      outputSegmentationMasks: false,
+      outputSegmentationMasks: mask,
     },
   );
 }
@@ -36,10 +37,11 @@ export async function detectReference(
   image: HTMLImageElement | HTMLCanvasElement,
   signal: AbortSignal,
   heavy = false,
+  mask = false,
 ) {
   signal.throwIfAborted();
   clearTimeout(release);
-  if (pending && activeHeavy !== heavy) {
+  if (pending && (activeHeavy !== heavy || activeMask !== mask)) {
     void pending.then(
       (d) => d.close(),
       () => {},
@@ -47,7 +49,8 @@ export async function detectReference(
     pending = undefined;
   }
   activeHeavy = heavy;
-  const job = (pending ??= open(heavy));
+  activeMask = mask;
+  const job = (pending ??= open(heavy, mask));
   try {
     const detector = await job;
     signal.throwIfAborted();

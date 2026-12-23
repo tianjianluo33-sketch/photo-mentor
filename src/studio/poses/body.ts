@@ -34,6 +34,8 @@ export type Target = {
     image: Body;
     radius: number;
     cropped: Joint[];
+    // Local, selected-person contour in the same pixels as the joints.
+    outline?: string;
   };
 };
 

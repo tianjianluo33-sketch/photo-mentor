@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Scan, RefreshCw, Cloud } from "lucide-react";
 import { portraitEndpoint, requestPose } from "../../portraitClient";
 import { loadPhoto } from "../vision";
 import { stillJPEG } from "../CameraView";
 import { referenceTarget, type Target } from "./body";
 import { manualTarget, planTarget, presets } from "./plan";
-import { PoseDemo } from "./PoseDemo";
+import { fromMask, outlineFor } from "../anchor/contour";
+import { place } from "./layout";
+import "./poses.css";
 
 type Source = "lite" | "heavy" | "cloud";
 type Result = {
@@ -68,13 +70,47 @@ export function usePose(src?: string, proposal?: Target, key = src) {
         });
       } else {
         const { detectReference } = await import("./detect");
-        const raw = await detectReference(image, signal, mode === "heavy");
-        const detected = referenceTarget(
-          raw,
-          image.naturalWidth,
-          image.naturalHeight,
+        // Bound the returned segmentation buffer on high-resolution phone photos.
+        const scale = Math.min(
+          1,
+          1280 / Math.max(image.naturalWidth, image.naturalHeight),
         );
-        finish(detected, detected ? undefined : "没有识别出清晰的人物。");
+        const input = document.createElement("canvas");
+        input.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        input.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        input
+          .getContext("2d")!
+          .drawImage(image, 0, 0, input.width, input.height);
+        const raw = await detectReference(
+          input,
+          signal,
+          mode === "heavy",
+          true,
+        ).catch(() => detectReference(input, signal, mode === "heavy"));
+        try {
+          const detected = referenceTarget(raw, input.width, input.height);
+          const screen = detected?.screen;
+          if (screen && raw.segmentationMasks?.length) {
+            const index = raw.landmarks.findIndex(
+              (p) =>
+                p[11] &&
+                p[12] &&
+                Math.abs(p[11].x * input.width - screen.image.ls![0]) < 0.01 &&
+                Math.abs(p[12].y * input.height - screen.image.rs![1]) < 0.01,
+            );
+            const mask = raw.segmentationMasks[index];
+            if (mask) {
+              try {
+                screen.outline = fromMask(screen, mask);
+              } catch {
+                /* Use only the observed joints when this mask is unavailable. */
+              }
+            }
+          }
+          finish(detected, detected ? undefined : "没有识别出清晰的人物。");
+        } finally {
+          raw.close();
+        }
       }
     } catch (e) {
       finish(
@@ -102,6 +138,37 @@ export function usePose(src?: string, proposal?: Target, key = src) {
   };
 }
 type Choice = ReturnType<typeof usePose>;
+function ContourPreview({ target, src }: { target: Target; src?: string }) {
+  const screen = useMemo(() => place(target, 0.75).screen, [target]);
+  const path = useMemo(() => outlineFor(screen), [screen]);
+  return (
+    <div className="outlinePreview">
+      <svg
+        viewBox={"0 0 " + screen.width + " " + screen.height}
+        role="img"
+        aria-label="人物轮廓预览"
+      >
+        {src && target.screen && (
+          <image
+            href={src}
+            width={screen.width}
+            height={screen.height}
+            opacity=".58"
+            crossOrigin="anonymous"
+          />
+        )}
+        <path
+          d={path}
+          fill="none"
+          stroke="white"
+          strokeWidth="2"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
+  );
+}
 export function PoseChoice({
   pose,
   small = false,
@@ -115,7 +182,7 @@ export function PoseChoice({
   useEffect(() => confirm(false), [src]);
   return (
     <div className={"poseChoice" + (small ? " poseSmall" : "")}>
-      {target && <PoseDemo target={target} compact={small} />}
+      {target && <ContourPreview target={target} src={src} />}
       {busy && (
         <div className="poseReading" role="status">
           <span />
@@ -125,7 +192,7 @@ export function PoseChoice({
               ? "正在精细识别…"
               : target
                 ? "已可按方案拍摄，正在匹配图片…"
-                : "正在本机提取火柴人姿势…"}
+                : "正在本机提取人物轮廓…"}
         </div>
       )}
       {message && (
@@ -218,7 +285,7 @@ export function PoseChoice({
   );
 }
 export function followLabel({ target, busy, src }: Choice) {
-  if (target) return "使用这个姿势拍摄";
+  if (target) return "按轮廓跟拍";
   if (busy) return "正在准备姿势…";
   return src ? "用原图带拍" : "按这个方案拍";
 }
