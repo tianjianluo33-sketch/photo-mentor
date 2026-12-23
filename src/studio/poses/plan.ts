@@ -135,7 +135,6 @@ export function planTarget(m: Motion): Target {
     })[g];
   return {
     body,
-    motion: m,
     facing: direction(m.gaze),
     tips: [
       (m.stance === "坐姿"

@@ -1,5 +1,3 @@
-import type { Motion } from "./plan.ts";
-
 // L/R here are the subject's anatomical sides. Image coordinates are never
 // mirrored or rotated by the orbit controls of the separate 3D viewer.
 export type V = [number, number, number];
@@ -23,8 +21,6 @@ export type Joint =
 export type Body = Partial<Record<Joint, V>>;
 export type Target = {
   body: Body;
-  // Only plans have explicit gestures. Photographs use their own landmarks.
-  motion?: Motion;
   label?: "方案动作" | "参考图动作" | "手选姿势" | "AI 推测" | "自拍示意";
   framing?: { x: number; y: number; size: number };
   facing?: V;
@@ -46,7 +42,7 @@ export const length = (a: V) => Math.hypot(...a);
 export const unit = (v: V): V => scale(v, 1 / (length(v) || 1));
 // A high camera can make a level face appear to point down. Only call out
 // a tilt when the camera view and the subject's torso agree on its direction.
-export function headTilt(body: Body, facing: V) {
+function headTilt(body: Body, facing: V) {
   if (!body.neck || !body.hip)
     return Math.abs(facing[1]) > 0.65 ? facing[1] : 0;
   const up = unit(sub(body.neck, body.hip));

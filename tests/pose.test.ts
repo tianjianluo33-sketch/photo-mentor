@@ -67,6 +67,19 @@ test("the selected photograph fixes alignment in its own pixels, independent of 
   assert.equal(photo(p)!.screen!.image.lw![0], 850);
 });
 
+test("a high camera angle alone does not trigger a look-down tip", () => {
+  const points = person();
+  const world = structuredClone(points);
+  // The face points down in camera space, but is level relative to the torso.
+  for (const hip of [23, 24]) world[hip].z = 0.27;
+  const t = referenceTarget(
+    { landmarks: [points], worldLandmarks: [world] },
+    1000,
+    800,
+  )!;
+  assert.match(t.tips[2], /脸朝镜头/);
+});
+
 test("no skeleton for a non-portrait, a tiny bystander or an unreliable torso", () => {
   assert.equal(photo(), undefined);
   const p = person();

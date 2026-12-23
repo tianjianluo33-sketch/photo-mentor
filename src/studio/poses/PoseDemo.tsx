@@ -6,79 +6,25 @@ import {
   Pause,
   Play,
   RotateCcw,
-  SkipForward,
   X,
 } from "lucide-react";
 import type { Target } from "./body";
-import type { Narrator, SpeechState } from "./narrator";
 import { makeRenderer, type View } from "./renderer";
 import "./poses.css";
 
 const front = (): View => ({ yaw: 0, pitch: 4, zoom: 1, mirror: false });
 const phase = (t: number) => Math.min(2, Math.floor(t));
-type Voice = { speech: SpeechState; player: Narrator };
-type Props = {
-  target: Target;
-  compact?: boolean;
-  mirrored?: boolean;
-  voice?: Voice;
-};
-
-function VoiceScript({ speech, player }: Voice) {
-  const { status, cue, index, total, system } = speech;
-  const stopped = status === "paused" || status === "error";
-  return (
-    <div className="poseScript spokenScript">
-      <div className="voiceTitle">
-        <b>
-          {status === "error"
-            ? "语音不可用"
-            : status === "loading"
-              ? "准备语音…"
-              : status === "paused"
-                ? "已暂停"
-                : system
-                  ? "系统语音"
-                  : "AI 合成语音"}
-        </b>
-        <span>
-          {index + 1} / {total}
-        </span>
-      </div>
-      <div className="poseLine" aria-live="polite">
-        {cue.text}
-      </div>
-      <div className="poseActions">
-        <button aria-label="重听这句" onClick={player.repeat}>
-          <RotateCcw size={16} />
-        </button>
-        <button
-          className="posePlay"
-          aria-label={stopped ? "继续语音" : "暂停语音"}
-          onClick={stopped ? player.repeat : player.pause}
-        >
-          {stopped ? <Play size={15} /> : <Pause size={15} />}
-          <span>{stopped ? "继续" : "暂停"}</span>
-        </button>
-        <button
-          aria-label="下一句"
-          disabled={index + 1 === total}
-          onClick={player.next}
-        >
-          <SkipForward size={16} />
-        </button>
-      </div>
-    </div>
-  );
-}
+type Props = { target: Target; compact?: boolean; mirrored?: boolean };
 
 function Player({
   target,
   compact = false,
   expand,
   mirrored = false,
-  voice,
-}: Props & {
+}: {
+  mirrored?: boolean;
+  target: Target;
+  compact?: boolean;
   expand?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -154,18 +100,6 @@ function Player({
       model.current = null;
     };
   }, [target, compact]);
-  const spokenPhase = voice?.speech.cue.phase;
-  useEffect(() => {
-    if (spokenPhase === undefined) return;
-    time.current = spokenPhase;
-    run(spokenPhase + 0.96);
-    return () => {
-      pause();
-      time.current = 3;
-      setStep(2);
-      draw();
-    };
-  }, [spokenPhase]);
   const reset = () => {
     view.current = front();
     reflect(false);
@@ -247,82 +181,78 @@ function Player({
           </div>
         )}
       </div>
-      {voice ? (
-        <VoiceScript {...voice} />
-      ) : (
-        <div className="poseScript">
-          {compact ? (
-            <div className="poseMiniTitle">
-              <b>{title}</b>
-              <button
-                aria-label="放大动作示范"
-                onClick={() => {
-                  pause();
-                  expand?.();
-                }}
-              >
-                <Maximize2 size={15} />
-              </button>
-            </div>
-          ) : (
-            <div className="poseSteps" role="group" aria-label="分步演示">
-              {["站姿", "手部", "视线"].map((name, i) => (
-                <button
-                  key={name}
-                  disabled={error}
-                  aria-pressed={step === i}
-                  onClick={() => {
-                    time.current = i;
-                    setStep(i);
-                    run(i === 2 ? 3 : i + 0.98);
-                  }}
-                >
-                  <span>{i + 1}</span>
-                  {name}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="poseLine" aria-live="polite">
-            {mirroredHint
-              ? target.tips[step].replace(/[左右]/g, (c) =>
-                  c === "右" ? "左" : "右",
-                )
-              : target.tips[step]}
-          </div>
-          <div className="poseActions">
+      <div className="poseScript">
+        {compact ? (
+          <div className="poseMiniTitle">
+            <b>{title}</b>
             <button
-              className="posePlay"
-              disabled={error}
+              aria-label="放大动作示范"
               onClick={() => {
-                if (playing) pause();
-                else {
-                  if (time.current >= 3) time.current = 0;
-                  run(3);
-                }
+                pause();
+                expand?.();
               }}
             >
-              {playing ? <Pause size={13} /> : <Play size={13} />}
-              {playing ? "暂停" : time.current >= 3 ? "演示动作" : "继续演示"}
+              <Maximize2 size={15} />
             </button>
-            {compact ? (
-              <button aria-label="回正模特" onClick={reset}>
-                <RotateCcw size={15} />
-              </button>
-            ) : (
+          </div>
+        ) : (
+          <div className="poseSteps" role="group" aria-label="分步演示">
+            {["站姿", "手部", "视线"].map((name, i) => (
               <button
-                aria-pressed={slow}
+                key={name}
+                disabled={error}
+                aria-pressed={step === i}
                 onClick={() => {
-                  speed.current = slow ? 1 : 0.5;
-                  slowDown(!slow);
+                  time.current = i;
+                  setStep(i);
+                  run(i === 2 ? 3 : i + 0.98);
                 }}
               >
-                慢放
+                <span>{i + 1}</span>
+                {name}
               </button>
-            )}
+            ))}
           </div>
+        )}
+        <div className="poseLine" aria-live="polite">
+          {mirroredHint
+            ? target.tips[step].replace(/[左右]/g, (c) =>
+                c === "右" ? "左" : "右",
+              )
+            : target.tips[step]}
         </div>
-      )}
+        <div className="poseActions">
+          <button
+            className="posePlay"
+            disabled={error}
+            onClick={() => {
+              if (playing) pause();
+              else {
+                if (time.current >= 3) time.current = 0;
+                run(3);
+              }
+            }}
+          >
+            {playing ? <Pause size={13} /> : <Play size={13} />}
+            {playing ? "暂停" : time.current >= 3 ? "演示动作" : "继续演示"}
+          </button>
+          {compact ? (
+            <button aria-label="回正模特" onClick={reset}>
+              <RotateCcw size={15} />
+            </button>
+          ) : (
+            <button
+              aria-pressed={slow}
+              onClick={() => {
+                speed.current = slow ? 1 : 0.5;
+                slowDown(!slow);
+              }}
+            >
+              慢放
+            </button>
+          )}
+        </div>
+      </div>
       {!compact && (
         <small>
           {target.screen
@@ -340,7 +270,7 @@ function Player({
   );
 }
 
-export function PoseDemo({ target, compact, mirrored, voice }: Props) {
+export function PoseDemo({ target, compact, mirrored }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, enlarge] = useState(false);
   useEffect(() => {
@@ -349,7 +279,6 @@ export function PoseDemo({ target, compact, mirrored, voice }: Props) {
   return (
     <>
       <Player
-        voice={voice}
         mirrored={mirrored}
         target={target}
         compact={compact}
