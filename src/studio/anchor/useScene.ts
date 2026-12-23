@@ -41,7 +41,7 @@ export function useScene(
   video: RefObject<HTMLVideoElement | null>,
   track: MediaStreamTrack | undefined,
   size: Size,
-  layout: Layout,
+  layout: Layout | undefined,
   front: boolean,
   mirror: boolean,
   revision: number,
@@ -128,7 +128,7 @@ export function useScene(
   useLayoutEffect(() => {
     publish(preparing);
     const v = video.current;
-    if (!v || !track || editing) return;
+    if (!v || !track || !layout || editing) return;
     const { w, h } = size;
     const buffer = canvas(w, h);
     const check = steadiness();

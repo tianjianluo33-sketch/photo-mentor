@@ -19,7 +19,7 @@ import {
   type Lens,
 } from "./CameraView";
 import { CreativeReview, type Selection, type Shot } from "./CreativeReview";
-import { WebPhotos, type Reference } from "./References";
+import { WebPhotos } from "./References";
 import { Buddy } from "./buddy";
 import {
   learnShot,
@@ -32,29 +32,23 @@ import {
   type Profile,
   type Guide,
 } from "./vision";
-import { draft, editDraft, canAutoAnalyze, type Draft } from "./review";
+import {
+  draft,
+  editDraft,
+  canAutoAnalyze,
+  guidanceStep,
+  initialCamera,
+  type Draft,
+  type Entry,
+} from "./review";
 import type { ShotSource } from "./scene";
 import type { Target } from "./poses/body";
 import { ModelPanel, ModelStrip } from "./poses/ModelScreen";
 import { useModelGuide, type ModelGuide } from "./poses/useModelGuide";
-import { planTarget } from "./poses/plan";
-import { windowPortrait } from "./anchor/contour";
 import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
+import { CameraWeather, type WeatherProps } from "./Weather";
 
-export type Entry = "quick" | "creative" | "sample" | "file" | "web" | "guide";
 const sample = "./portrait-example/window-scene.webp";
-const sampleRef: Reference = {
-  src: sample,
-  source: "教学样片",
-  name: "捧杯人像",
-  target: windowPortrait(),
-  plan: {
-    camera: "手机与眼睛同高，向右挪一步，让木条离开头顶。",
-    pose: "肩膀朝窗，杯子捧到胸前，回头看镜头，轻轻笑一下。",
-    stop: "取半身，眼睛靠近上方三分线，留一点窗框。",
-    settings: "用 1× 主摄，向前靠近，点眼睛对焦。",
-  },
-};
 const manualGuide: Guide = {
   camera: "调整距离，让主体与取景框里的示范大小接近。",
   pose: "切换到叠图，参考主体在画面中的位置和朝向。",
@@ -62,7 +56,7 @@ const manualGuide: Guide = {
   settings: "先用主摄，对准主体，按快门时稳住手机。",
 };
 
-type Props = {
+type Props = WeatherProps & {
   how: Entry;
   profile: Profile;
   tone: "iris" | "rose" | "aqua";
@@ -309,10 +303,7 @@ function GuidePreview({
   guide: Guidance;
   start: (target?: Target) => void;
 }) {
-  const pose = usePose(
-    guide.instant ? undefined : guide.ref?.src,
-    guide.target,
-  );
+  const pose = usePose(guide.ref?.src, guide.target);
   return (
     <>
       <h2>{guide.name}</h2>
@@ -338,15 +329,18 @@ function GuidePreview({
     </>
   );
 }
-export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
+export function Taking({
+  how,
+  weather,
+  changeWeather,
+  profile,
+  tone,
+  update,
+  exit: goHome,
+}: Props) {
   const model = useModelGuide();
-  const [camera, open] = useState<CameraMode | null>(
-    how === "guide"
-      ? "follow"
-      : how === "creative" || how === "quick"
-        ? how
-        : null,
-  );
+  const [camera, open] = useState<CameraMode | null>(() => initialCamera(how));
+  const [weatherOpen, showWeather] = useState(false);
   const [quick, quickMode] = useState(how === "quick");
   const [web, browse] = useState(how === "web");
   const [scene, setScene] = useState<Shot | null>(
@@ -354,18 +348,10 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
       ? { id: 0, src: sample, source: "album", demo: true }
       : null,
   );
-  const [guide, setGuide] = useState<Guidance | undefined>(() =>
-    how === "guide"
-      ? {
-          instant: true,
-          canPose: true,
-          name: sampleRef.name,
-          plan: sampleRef.plan!,
-          ref: sampleRef,
-          target: sampleRef.target,
-        }
-      : undefined,
-  );
+  const [guide, setGuide] = useState<Guidance>();
+  // A reference picked before shooting is held off the viewfinder until
+  // a scene exists and the photographer explicitly starts following.
+  const [queuedGuide, queueGuide] = useState<Guidance>();
   const [result, finish] = useState<Draft | null>(null);
   const [previous, keep] = useState<Draft | null>(null);
   const unsavedScene =
@@ -439,6 +425,7 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
     note("");
   }
   function start(mode: CameraMode) {
+    if (mode === "follow" && (!scene || scene.demo || !guide)) return;
     if ((result || (scene && mode !== "follow")) && !retainCurrent()) return;
     cancel();
     if (mode === "follow") model.retake();
@@ -446,17 +433,27 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
     finish(null);
     open(mode);
     if (mode !== "follow") {
+      chosen.current = undefined;
+      queueGuide(undefined);
       quickMode(mode === "quick");
       setScene(null);
       setGuide(undefined);
     }
   }
   function back() {
+    if (weatherOpen) {
+      showWeather(false);
+      return;
+    }
     cancel();
     model.stop();
     if (camera) {
       allow(false);
-      if (previous && (camera !== "follow" || previous.guided)) restore();
+      if (queuedGuide && web) {
+        queueGuide(undefined);
+        open(null);
+      } else if (previous && (camera !== "follow" || previous.guided))
+        restore();
       else if (guide) open(null);
       else exit();
     } else if (result) {
@@ -464,7 +461,7 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
         if (retainCurrent()) finish(null);
       } else if (result.source === "album") exit();
       else start("quick");
-    } else if (guide && how !== "guide") {
+    } else if (guide) {
       setGuide(undefined);
     } else if (scene?.fromEdit) {
       allow(false);
@@ -528,8 +525,7 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
       // A concrete reference owns the pose. A previous idea may describe
       // a different person or action and must not fill missing landmarks.
       const external = ref && !ref.plan;
-      chosen.current = s;
-      setGuide({
+      const next: Guidance = {
         name: external
           ? "参考图带拍"
           : (s.idea?.title ?? ref?.name ?? "姿势带拍"),
@@ -537,12 +533,18 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
         ref:
           ref && image ? { ...ref, target: s.target ?? ref.target } : undefined,
         canPose: s.subject === "人像",
-        target:
-          s.target ??
-          ref?.target ??
-          (!external && s.idea?.motion ? planTarget(s.idea.motion) : undefined),
-      });
-      if (!preview) open("follow");
+        target: s.target ?? ref?.target,
+      };
+      const step = guidanceStep(scene, preview);
+      if (step === "capture") {
+        allow(false);
+        start("creative");
+        queueGuide(next);
+      } else {
+        setGuide(next);
+        if (step === "follow") open("follow");
+      }
+      chosen.current = s;
     } catch {
       if (id === seq.current)
         note("暂时无法读取参考图，请换一张或直接按方案拍。");
@@ -565,7 +567,8 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
     if (mode === "creative") {
       setScene({ id: seq.current, src, source, automatic });
       quickMode(false);
-      setGuide(undefined);
+      setGuide(queuedGuide);
+      queueGuide(undefined);
     } else {
       const choice = mode === "follow" ? chosen.current : undefined;
       finish(
@@ -652,6 +655,8 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
         <CameraView
           model={model}
           mode={camera}
+          preparingGuide={!!queuedGuide || how === "guide"}
+          onWeather={() => showWeather(true)}
           initialLens={lens.current}
           guide={camera === "follow" ? guide : undefined}
           auto={auto}
@@ -667,12 +672,22 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
           onPose={(target) => setGuide((g) => g && { ...g, target })}
           onMode={(mode) => {
             allow(false);
+            if (mode === "quick") {
+              queueGuide(undefined);
+              chosen.current = undefined;
+            }
             open(mode);
             quickMode(mode === "quick");
           }}
           onClose={(error) => {
+            showWeather(false);
             model.stop();
             allow(false);
+            if (queuedGuide && web && !error) {
+              queueGuide(undefined);
+              open(null);
+              return;
+            }
             if (previous && (camera !== "follow" || previous.guided)) {
               restore();
               if (error) note(error);
@@ -688,6 +703,13 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
             open(null);
             note(error || "");
           }}
+        />
+      )}
+      {camera && weatherOpen && (
+        <CameraWeather
+          weather={weather}
+          changeWeather={changeWeather}
+          close={() => showWeather(false)}
         />
       )}
       <div hidden={!!camera}>
@@ -723,10 +745,11 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
           </p>
         )}
         {busy && <small role="status">正在准备照片…</small>}
-        {web && !scene && (
+        {web && !scene && !queuedGuide && (
           <div hidden={!!guide || !!result}>
             <div className="stack startPane">
               <WebPhotos
+                needsScene
                 subject={profile.subject}
                 useRefImage={(ref) =>
                   void follow({ subject: profile.subject, ref })
@@ -775,7 +798,9 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
             change={finish}
             save={save}
             exit={exit}
-            again={() => start(result.guided ? "follow" : "quick")}
+            again={() =>
+              start(result.guided && guide && scene ? "follow" : "quick")
+            }
             analyze={(src) => {
               cancel();
               allow(false);
@@ -837,7 +862,7 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
               </button>
             )}
           </div>
-        ) : !scene && !camera && !web ? (
+        ) : !scene && !camera && (!web || queuedGuide) ? (
           <div className="stack startPane">
             <div className="startPicture">
               {busy ? (
@@ -850,13 +875,19 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
             <p>
               {quick
                 ? "按快门后可回看和保存。"
-                : "拍下来或从相册选图，再让 AI 分析现场、找参考图。"}
+                : queuedGuide
+                  ? "已选好参考。拍下现场或选择现场照，再确认跟拍。"
+                  : "拍下来或从相册选图，再让 AI 分析现场、找参考图。"}
             </p>
             <div className="row actions">
               <button
                 className="primary"
                 disabled={busy}
-                onClick={() => start(quick ? "quick" : "creative")}
+                onClick={() =>
+                  queuedGuide
+                    ? open("creative")
+                    : start(quick ? "quick" : "creative")
+                }
               >
                 <Camera size={18} />
                 打开相机
@@ -870,7 +901,7 @@ export function Taking({ how, profile, tone, update, exit: goHome }: Props) {
                 选现场照
               </button>
             </div>
-            {!quick && (
+            {!quick && !queuedGuide && (
               <button
                 className="link"
                 disabled={busy}

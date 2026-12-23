@@ -191,7 +191,11 @@ export function CreativeReview({
     demo && selected === 0
       ? "./portrait-example/window-portrait.webp"
       : generated[selected];
-  const pose = usePose(src, model, [ticket.current, selected, !!src].join("-"));
+  const pose = usePose(
+    shot.demo ? undefined : src,
+    model,
+    [ticket.current, selected, !!src].join("-"),
+  );
   function cancel() {
     if (busy === "analysis") revoke();
     req.current?.abort();
@@ -456,6 +460,7 @@ export function CreativeReview({
               )}
               {(manual || offline) && (
                 <WebPhotos
+                  needsScene={shot.demo}
                   subject={subject}
                   useRefImage={(ref) => follow({ ...choice, ref })}
                 />
@@ -543,6 +548,7 @@ export function CreativeReview({
           ))}
         </div>
         <WebPhotos
+          needsScene={shot.demo}
           key={ticket.current}
           ticket={ticket.current}
           claude={claude}
@@ -554,7 +560,7 @@ export function CreativeReview({
           large={prefersLarge(profile)}
           useRefImage={(ref) => follow({ ...choice, ref })}
         />
-        {!src && subject === "人像" && (
+        {!shot.demo && !src && subject === "人像" && (
           <PoseChoice key={selected} pose={pose} />
         )}
         <div className="ideaCard stack">
@@ -610,7 +616,7 @@ export function CreativeReview({
               <figcaption>{demo ? "配套教学样片" : "AI 生成参考图"}</figcaption>
             </figure>
           )}
-          {src && <PoseChoice key={selected} pose={pose} />}
+          {!shot.demo && src && <PoseChoice key={selected} pose={pose} />}
           <div className="row actions">
             <button
               className="primary"
@@ -631,7 +637,7 @@ export function CreativeReview({
               }
             >
               <Scan size={18} />
-              {followLabel(pose)}
+              {shot.demo ? "按示例拍现场照" : followLabel(pose)}
             </button>
             {!demo && !src && (
               <button

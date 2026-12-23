@@ -38,10 +38,12 @@ const tags = {
 
 function Preview({
   item,
+  needsScene,
   close,
   usePhoto,
 }: {
   item: Result;
+  needsScene: boolean;
   close: () => void;
   usePhoto: (src: string, target?: Target) => void;
 }) {
@@ -49,7 +51,7 @@ function Preview({
   const [photo, prepare] = useState<string>();
   const [failed, fail] = useState(false);
   const [src, display] = useState(item.src);
-  const pose = usePose(photo);
+  const pose = usePose(needsScene ? undefined : photo);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -86,7 +88,7 @@ function Preview({
           referrerPolicy="no-referrer"
         />
         {item.tip && <p className="matchTip">{item.tip}</p>}
-        {photo && <PoseChoice pose={pose} small />}
+        {photo && !needsScene && <PoseChoice pose={pose} small />}
         <a target="_blank" rel="noreferrer" href={item.href}>
           {item.name} · {item.author} <ExternalLink size={14} />
         </a>
@@ -109,7 +111,11 @@ function Preview({
           onClick={() => photo && usePhoto(photo, pose.target)}
         >
           <Scan size={18} />
-          {photo ? followLabel(pose) : "准备参考图"}
+          {!photo
+            ? "准备参考图"
+            : needsScene
+              ? "选这张，去拍现场照"
+              : followLabel(pose)}
         </button>
       </div>
     </dialog>
@@ -119,6 +125,7 @@ function Preview({
 export function WebPhotos({
   subject,
   useRefImage,
+  needsScene = false,
   autoQuery = "",
   large = false,
   scene,
@@ -129,6 +136,7 @@ export function WebPhotos({
 }: {
   subject: Subject;
   useRefImage: (r: Reference) => void;
+  needsScene?: boolean;
   autoQuery?: string;
   large?: boolean;
   scene?: SceneAnalysis;
@@ -381,6 +389,7 @@ export function WebPhotos({
       {!autoQuery && <PhotoSources />}
       {current && (
         <Preview
+          needsScene={needsScene}
           item={current}
           close={() => preview(null)}
           usePhoto={(src, target) => {

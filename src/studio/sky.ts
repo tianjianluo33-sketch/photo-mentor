@@ -87,6 +87,32 @@ export function sunDay(t: number, p: Place) {
   }
   return { rise, set };
 }
+
+// Suggest the low-angle light immediately after sunrise and before sunset.
+// Stop once the sun reaches 6°, with a one-hour cap for high latitudes.
+export function photoWindows(day: ReturnType<typeof sunDay>, place: Place) {
+  const { rise, set } = day;
+  const windows: { label: string; start: number; end: number }[] = [];
+  const limit =
+    rise && set && set > rise
+      ? Math.min(60, Math.floor((set - rise) / 120000))
+      : 60;
+  for (const [edge, direction] of [
+    [rise, 1],
+    [set, -1],
+  ] as const) {
+    if (!edge || !limit) continue;
+    let far = edge;
+    for (let i = 0; i < limit && sun(far, place).alt < 6; i++)
+      far += direction * 60000;
+    windows.push({
+      label: direction === 1 ? "晨光" : "夕照",
+      start: Math.min(edge, far),
+      end: Math.max(edge, far),
+    });
+  }
+  return windows;
+}
 const fields = [
   "temperature_2m",
   "cloud_cover",
@@ -99,6 +125,15 @@ const fields = [
 export type Forecast = {
   hourly: Record<(typeof fields)[number] | "time", number[]>;
 };
+
+export function forecastHour(times: number[], t: number) {
+  const i = times.reduce(
+    (a, x, i) =>
+      Math.abs(1000 * x - t) < Math.abs(1000 * times[a] - t) ? i : a,
+    0,
+  );
+  return Math.abs(1000 * times[i] - t) <= 1800000 ? i : -1;
+}
 export async function findCity(
   q: string,
   signal: AbortSignal,

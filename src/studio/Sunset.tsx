@@ -16,7 +16,8 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import { clock, sunDay, type Place } from "./sky";
+import { clock, forecastHour, sunDay } from "./sky";
+import type { WeatherState } from "./Weather";
 import type { Nav } from "./main";
 
 const displayKey = "frame.studio.display.v1";
@@ -169,15 +170,8 @@ const tools = [
   ["buddy", MessageCircleMore, "拍摄伙伴"],
 ] as const;
 
-function LightCard({
-  place,
-  tip,
-  goto,
-}: {
-  place: Place;
-  tip?: string;
-  goto: Nav;
-}) {
+function LightCard({ weather, goto }: { weather: WeatherState; goto: Nav }) {
+  const { place, grid } = weather;
   const [now, time] = useState(Date.now);
   useEffect(() => {
     const update = () => time(Date.now());
@@ -188,7 +182,9 @@ function LightCard({
       document.removeEventListener("visibilitychange", update);
     };
   }, []);
-  const sunset = useMemo(() => sunDay(now, place).set, [now, place]);
+  const { rise, set: sunset } = useMemo(() => sunDay(now, place), [now, place]);
+  const hour = grid?.[4]?.hourly;
+  const index = forecastHour(hour?.time ?? [], now);
   const center = sunset ?? now;
   const minutes = Number(clock(center, place).split(":")[1]);
   const wholeHour = center - minutes * 60000;
@@ -198,9 +194,15 @@ function LightCard({
       <button className="sun-forecast" onClick={() => goto("weather")}>
         <span className="sun-location">
           <CloudSun size={25} />
-          <b>天气与光线</b>
-          <ChevronRight size={17} />
+          <b>查看天气</b>
           <span>{place.name.split(" · ")[0]}</span>
+          <ChevronRight size={18} />
+        </span>
+        <span className="sun-times">
+          <span>日出 {rise ? clock(rise, place) : "—"}</span>
+          {hour && index >= 0 && hour.temperature_2m[index] != null && (
+            <b>{hour.temperature_2m[index]}°C</b>
+          )}
           <span>日落 {sunset ? clock(sunset, place) : "—"}</span>
         </span>
         {sunset && (
@@ -226,25 +228,19 @@ function LightCard({
           </span>
         )}
       </button>
-      {tip && (
-        <button className="sun-tip" onClick={() => goto("buddy")}>
-          <Sparkle size={17} />
-          {tip}
-        </button>
-      )}
     </div>
   );
 }
 
 export function SunsetHome({
   goto,
-  place,
+  weather,
   tip,
   moving,
   dark,
 }: {
   goto: Nav;
-  place: Place;
+  weather: WeatherState;
   tip?: string;
   moving: boolean;
   dark: boolean;
@@ -279,6 +275,7 @@ export function SunsetHome({
             快速拍照
           </button>
         </div>
+        <LightCard weather={weather} goto={goto} />
         <button className="sun-album" onClick={() => goto("file")}>
           <Image size={21} />
           从相册导入
@@ -299,7 +296,12 @@ export function SunsetHome({
             ))}
           </div>
         </section>
-        <LightCard place={place} tip={tip} goto={goto} />
+        {tip && (
+          <button className="sun-tip" onClick={() => goto("buddy")}>
+            <Sparkle size={17} />
+            {tip}
+          </button>
+        )}
       </div>
     </div>
   );

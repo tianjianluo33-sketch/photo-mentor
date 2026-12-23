@@ -1,39 +1,6 @@
 import type { Target, V } from "../poses/body.ts";
-import { planTarget } from "../poses/plan.ts";
 
 type Screen = NonNullable<Target["screen"]>;
-
-// The instant-start portrait is drawn against the bundled window-scene photo.
-// Its head, shoulders, elbows and wrists are measured on the same 501×903 grid.
-export function windowPortrait(): Target {
-  return {
-    ...planTarget({
-      stance: "半身",
-      torso: 0,
-      gaze: 0,
-      left: "腹前",
-      right: "腹前",
-    }),
-    screen: {
-      width: 501,
-      height: 903,
-      radius: 49,
-      cropped: [],
-      image: {
-        head: [268, 324, 0],
-        neck: [266, 425, 0],
-        ls: [335, 425, 0],
-        rs: [197, 425, 0],
-        le: [354, 538, 0],
-        re: [176, 538, 0],
-        lw: [315, 559, 0],
-        rw: [229, 559, 0],
-      },
-      outline:
-        "M196 775Q179 681 194 619L192 591Q179 586 161 568L148 541Q146 532 154 516C159 480 166 445 174 427Q179 411 196 405L218 399L235 390L240 379Q226 377 219 362Q207 334 217 306Q224 282 244 268Q254 260 267 264Q293 259 309 285Q325 312 324 340Q324 362 308 376L292 381L293 389Q315 399 334 403Q355 407 362 439L378 511Q385 530 376 541Q365 579 344 587L342 616Q365 681 347 778M201 479Q207 511 202 533L230 539Q247 534 251 539M191 588Q209 590 230 581Q254 586 271 581M336 475Q335 508 327 532L313 539M278 582Q293 585 317 581Q326 590 344 587M231 539Q223 561 231 580M313 540Q326 553 318 580",
-    },
-  };
-}
 
 // Walk the exposed edges of a binary matte once, smoothing short spans.
 // Skip specks and break at the photograph boundary instead of drawing a

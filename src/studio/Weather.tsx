@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Privacy } from "./Privacy";
 import {
+  ChevronLeft,
   CloudSun,
   Sun,
   Sunrise,
@@ -18,6 +19,8 @@ import {
   cities,
   findCity,
   forecast,
+  forecastHour,
+  photoWindows,
   type Forecast,
   type Place,
 } from "./sky";
@@ -28,31 +31,73 @@ const layers = {
   cloud_cover_high: "高云",
   precipitation_probability: "降水概率",
 };
-export function Weather({
-  place,
-  placeAt,
-}: {
+export type WeatherState = {
   place: Place;
-  placeAt: (p: Place) => void;
-}) {
+  grid?: Forecast[];
+  updatedAt?: number;
+};
+export type WeatherProps = {
+  weather: WeatherState;
+  changeWeather: (state: WeatherState) => void;
+};
+
+export function CameraWeather({
+  close,
+  ...props
+}: WeatherProps & { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="cameraWeather"
+      aria-label="天气与光线"
+      onClose={close}
+      onClick={(e) => {
+        if (e.target === dialog.current) close();
+      }}
+    >
+      <div>
+        <header className="row between">
+          <button className="link" onClick={close}>
+            <ChevronLeft size={18} />
+            返回相机
+          </button>
+          <strong>天气与光线</strong>
+        </header>
+        <Weather {...props} />
+      </div>
+    </dialog>
+  );
+}
+
+export function Weather({ weather, changeWeather }: WeatherProps) {
+  const { place, grid = [], updatedAt } = weather;
   const [origin, update] = useState(() => Date.now());
   const [offset, seek] = useState(0);
   const [q, query] = useState("");
   const [items, found] = useState<Place[]>([]);
-  const [grid, setGrid] = useState<Forecast[]>([]);
   const [layer, switchLayer] = useState<keyof typeof layers>("cloud_cover_low");
   const [status, report] = useState("");
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  // Only opening weather or choosing a city starts a forecast request.
+  // Reuse it for a short time between the home page and the viewfinder.
+  useEffect(() => {
+    if (!updatedAt || Date.now() - updatedAt >= 15 * 60000)
+      void fetchSky(false);
+    return () => pending.current?.abort();
+  }, [place]);
   function select(p: Place) {
     pending.current?.abort();
-    placeAt(p);
+    if (p !== place) changeWeather({ place: p });
     found([]);
     query("");
-    setGrid([]);
     seek(0);
     update(Date.now());
     report("");
+    if (p === place) void fetchSky(false);
   }
   async function fetchSky(search: boolean) {
     pending.current?.abort();
@@ -69,7 +114,7 @@ export function Weather({
       } else {
         const data = await forecast(place, abort.signal);
         if (abort.signal.aborted) return;
-        setGrid(data);
+        changeWeather({ place, grid: data, updatedAt: Date.now() });
         report("");
         update(Date.now());
       }
@@ -83,12 +128,9 @@ export function Weather({
   const t = origin + offset * 60000,
     pos = sun(t, place);
   const day = useMemo(() => sunDay(t, place), [t, place]);
-  const core = grid[4]?.hourly;
-  const index = core?.time.reduce(
-    (a, x, i) =>
-      Math.abs(1000 * x - t) < Math.abs(1000 * core.time[a] - t) ? i : a,
-    0,
-  );
+  const windows = useMemo(() => photoWindows(day, place), [day, place]);
+  const index = forecastHour(grid[4]?.hourly.time ?? [], t);
+  const core = index >= 0 ? grid[4].hourly : undefined;
   const low =
     grid[[1, 2, 5, 8, 7, 6, 3, 0][Math.round(pos.az / 45) % 8]]?.hourly
       .cloud_cover_low[index];
@@ -126,6 +168,7 @@ export function Weather({
         {(items.length ? items : cities).map((p) => (
           <button
             key={p.name + p.lat}
+            aria-pressed={p === place}
             className={p === place ? "on" : ""}
             onClick={() => select(p)}
           >
@@ -141,6 +184,49 @@ export function Weather({
           </div>
           <strong className="big">{clock(t, place)}</strong>
         </div>
+        {core && (
+          <div className="weatherSummary">
+            <strong>
+              <CloudSun size={18} /> {core.temperature_2m[index] ?? "—"}°C
+            </strong>
+            <span>云量 {core.cloud_cover[index] ?? "—"}%</span>
+            <span>
+              降雨概率 {core.precipitation_probability[index] ?? "—"}%
+            </span>
+            <span>风速 {core.wind_speed_10m[index] ?? "—"} km/h</span>
+          </div>
+        )}
+        {status && (
+          <small className="weatherStatus" role="status">
+            {status}
+          </small>
+        )}
+        {windows.length > 0 && (
+          <section className="weatherLight">
+            <b>推荐拍摄时段</b>
+            {windows.map(({ label, start, end }) => {
+              const i = core ? forecastHour(core.time, (start + end) / 2) : -1;
+              const rain = core?.precipitation_probability[i];
+              const clouds = core?.cloud_cover_low[i];
+              return (
+                <div key={label}>
+                  <span>
+                    {label}　{clock(start, place)} – {clock(end, place)}
+                  </span>
+                  {rain != null && (
+                    <small>
+                      {rain >= 60
+                        ? "可能有雨"
+                        : clouds != null && clouds > 65
+                          ? "低云较多"
+                          : "降雨 " + rain + "%"}
+                    </small>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        )}
         <div className="skyContent">
           <div className="compass">
             <span>北</span>
@@ -148,7 +234,7 @@ export function Weather({
             <span>南</span>
             <span>西</span>
             <div className="cells">
-              {grid.length ? (
+              {core ? (
                 grid.map((d, i) => {
                   const n = d.hourly[layer][index];
                   return (
@@ -192,12 +278,6 @@ export function Weather({
             <span>
               <Sunset size={19} /> 日落 {day.set ? clock(day.set, place) : "—"}
             </span>
-            {core && (
-              <span>
-                <CloudSun size={19} /> {core.temperature_2m[index]}°C · 风速{" "}
-                {core.wind_speed_10m[index]} km/h
-              </span>
-            )}
           </div>
         </div>
         <input
@@ -249,11 +329,10 @@ export function Weather({
       )}
       <button className="soft" onClick={() => fetchSky(false)}>
         <RefreshCw size={16} />
-        {core ? "更新预报" : "联网查看周边云层与降雨"}
+        {core ? "更新预报" : "重新查询天气"}
       </button>
-      {status && <small role="status">{status}</small>}
       <small>
-        默认展示预设城市。太阳方位和日出日落在本机估算，未考虑地形遮挡。搜索和预报会把城市名或所选地坐标发给{" "}
+        推荐时段按当地日出、日落附近的低角度阳光估算，未考虑地形遮挡。默认展示预设城市。搜索和预报会把城市名或所选地坐标发给{" "}
         <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
           Open-Meteo
         </a>

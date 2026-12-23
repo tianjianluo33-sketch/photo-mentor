@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { guidanceStep, initialCamera } from "../src/studio/review.ts";
 import {
   box,
   brightness,
@@ -18,10 +19,29 @@ import {
   bearing,
   cities,
   dateAt,
+  forecastHour,
+  photoWindows,
   stations,
   sun,
   sunDay,
 } from "../src/studio/sky.ts";
+
+test("home entries and the legacy guide shortcut never start in follow mode", () => {
+  assert.equal(initialCamera("guide"), "creative");
+  assert.equal(initialCamera("creative"), "creative");
+  assert.equal(initialCamera("quick"), "quick");
+  for (const source of ["web", "file", "sample"] as const)
+    assert.equal(initialCamera(source), null);
+});
+
+test("an imported reference or a lesson alone cannot activate live guidance", () => {
+  for (const preview of [true, false]) {
+    assert.equal(guidanceStep(null, preview), "capture");
+    assert.equal(guidanceStep({ demo: true }, preview), "capture");
+  }
+  assert.equal(guidanceStep({ demo: false }, true), "preview");
+  assert.equal(guidanceStep({ demo: false }, false), "follow");
+});
 test("image metering distinguishes a bright edge, uniform dark scene and clipped highlights", () => {
   const frame = new Uint8ClampedArray(4 * 64 * 64);
   assert.equal(brightness(metering(frame, 64, 64)), 0.5);
@@ -106,4 +126,37 @@ test("solar direction, day boundaries and multi-point grid follow the destinatio
     rise: undefined,
     set: undefined,
   });
+});
+
+test("shooting windows stay in local daylight and omit missing polar events", () => {
+  for (const place of cities) {
+    const t = Date.UTC(2026, 11, 23, 3);
+    const day = sunDay(t, place);
+    const windows = photoWindows(day, place);
+    assert.equal(windows.length, 2);
+    assert.equal(windows[0].start, day.rise);
+    assert.equal(windows[1].end, day.set);
+    assert.ok(windows[0].end <= windows[1].start);
+    for (const { start, end } of windows) {
+      assert.equal(dateAt(start, place), dateAt(t, place));
+      assert.equal(dateAt(end, place), dateAt(t, place));
+      assert.ok(end > start && end - start <= 3600000);
+      assert.ok(sun((start + end) / 2, place).alt < 6);
+    }
+  }
+  const pole = { ...cities[0], lat: 89 };
+  assert.deepEqual(
+    photoWindows(sunDay(Date.UTC(2026, 11, 23), pole), pole),
+    [],
+  );
+});
+
+test("weather matches the nearest forecast hour and never extrapolates old data", () => {
+  const times = [3600, 7200, 10800];
+  assert.equal(forecastHour([], 0), -1);
+  assert.equal(forecastHour(times, 0), -1);
+  assert.equal(forecastHour(times, 3600000), 0);
+  assert.equal(forecastHour(times, 7000000), 1);
+  assert.equal(forecastHour(times, 11600000), 2);
+  assert.equal(forecastHour(times, 15000000), -1);
 });

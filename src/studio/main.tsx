@@ -9,7 +9,8 @@ import {
   RotateCcw,
   Check,
 } from "lucide-react";
-import { Taking, type Entry } from "./Taking";
+import { Taking } from "./Taking";
+import type { Entry } from "./review";
 import { framingKey } from "./framing/live";
 import { ModelViewer } from "./poses/ModelScreen";
 import {
@@ -19,7 +20,7 @@ import {
   requestTasteTip,
 } from "../portraitClient";
 import { Buddy } from "./buddy";
-import { Weather } from "./Weather";
+import { Weather, type WeatherState } from "./Weather";
 import { Privacy } from "./Privacy";
 import { cities } from "./sky";
 import { SunsetHome, useDisplay } from "./Sunset";
@@ -472,7 +473,7 @@ function Preferences({
 }
 function Studio() {
   const { dark, moving, controls } = useDisplay();
-  const [place, selectPlace] = useState(cities[0]);
+  const [weather, changeWeather] = useState<WeatherState>({ place: cities[0] });
   const [now, set] = useState<Screen>(() =>
     new URLSearchParams(location.search).get("camera") === "outline"
       ? "guide"
@@ -536,7 +537,7 @@ function Studio() {
           goto={goto}
           dark={dark}
           moving={moving}
-          place={place}
+          weather={weather}
           tip={
             p.quiet
               ? undefined
@@ -571,7 +572,7 @@ function Studio() {
               clear={clear}
             />
           ) : now === "weather" ? (
-            <Weather place={place} placeAt={selectPlace} />
+            <Weather weather={weather} changeWeather={changeWeather} />
           ) : now === "learn" ? (
             <PortraitKit goto={goto} />
           ) : (
@@ -581,6 +582,8 @@ function Studio() {
       ) : (
         <Taking
           how={now as Entry}
+          weather={weather}
+          changeWeather={changeWeather}
           profile={p}
           tone={tone}
           update={store}

@@ -20,8 +20,9 @@ import {
   steadiness,
   foreground,
   type Landmark,
+  type Screen,
 } from "../src/studio/anchor/alignment.ts";
-import { contour, windowPortrait } from "../src/studio/anchor/contour.ts";
+import { contour } from "../src/studio/anchor/contour.ts";
 
 const size: Size = { w: 156, h: 208 },
   c = center(size);
@@ -115,7 +116,22 @@ test("with only device motion, retain the original direction, hide behind lens, 
     undefined,
   );
 });
-const screen = windowPortrait().screen!;
+const screen: Screen = {
+  width: 501,
+  height: 903,
+  radius: 49,
+  cropped: [],
+  image: {
+    head: [268, 324, 0],
+    neck: [266, 425, 0],
+    ls: [335, 425, 0],
+    rs: [197, 425, 0],
+    le: [354, 538, 0],
+    re: [176, 538, 0],
+    lw: [315, 559, 0],
+    rw: [229, 559, 0],
+  },
+};
 test("when features disappear, orientation continues from the measured scale without claiming a visual lock", () => {
   const lock = sceneAnchor(size, fixed, initial);
   for (let i = 0; i <= 6; i++)

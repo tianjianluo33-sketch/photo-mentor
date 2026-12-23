@@ -833,6 +833,66 @@ button.start {
   background: #f2f1ff;
   font-weight: 600;
 }
+.cameraWeather {
+  width: min(100%, 600px);
+  max-width: 100%;
+  max-height: min(87dvh, 900px);
+  margin: auto auto 0;
+  padding: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  overscroll-behavior: contain;
+}
+.cameraWeather::backdrop {
+  background: #0007;
+}
+.cameraWeather > div {
+  padding: 0 16px max(20px, env(safe-area-inset-bottom));
+}
+.cameraWeather header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 6px;
+  background: var(--paper);
+}
+.weatherSummary,
+.weatherLight {
+  margin-top: 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.weatherSummary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.weatherSummary strong {
+  color: var(--pri);
+  font-size: 17px;
+}
+.weatherStatus {
+  display: block;
+  margin-top: 10px;
+}
+.weatherLight {
+  padding: 12px;
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  border-radius: 14px;
+}
+.weatherLight div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px;
+  margin-top: 7px;
+}
+.weatherLight small {
+  font-size: 12px;
+}
 .skySheet {
   padding: 20px;
   background: linear-gradient(158deg, #e0e9ff, #f6f5ff);
@@ -840,6 +900,7 @@ button.start {
 }
 .skySheet h2 {
   font-size: 20px;
+  overflow-wrap: anywhere;
 }
 .big {
   font-size: 29px;
@@ -1133,9 +1194,6 @@ button.start {
     grid-template-columns: 1fr 1fr;
     font-size: 13px;
   }
-  .skySide span:last-child:nth-child(5) {
-    grid-column: 1/-1;
-  }
   .field {
     background: #fff;
   }
@@ -1244,10 +1302,22 @@ body:has(.cameraScreen) {
   gap: 12px;
 }
 .cameraTop strong {
+  margin-right: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   letter-spacing: 0.05em;
+}
+@media (max-width: 400px) {
+  .cameraScreen[data-quick="true"] .cameraTop {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+}
+@media (max-width: 359px) {
+  .cameraTop .bfBrand {
+    display: none;
+  }
 }
 .glass {
   width: 44px;
@@ -1335,7 +1405,7 @@ body:has(.cameraScreen) {
 }
 @media (orientation: landscape) and (max-height: 530px) {
   .cameraScreen {
-    grid-template-columns: minmax(0, 1fr) min(38%, 300px);
+    grid-template-columns: minmax(0, 1fr) clamp(268px, 38%, 300px);
     grid-template-rows: auto minmax(0, 1fr);
   }
   .cameraStage {
@@ -1345,6 +1415,7 @@ body:has(.cameraScreen) {
   .cameraTop {
     grid-column: 2;
     padding: 2px 8px;
+    gap: 6px;
   }
   .cameraDeck {
     align-self: center;

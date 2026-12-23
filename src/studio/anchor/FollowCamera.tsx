@@ -31,12 +31,13 @@ import type { ModelGuide } from "../poses/useModelGuide";
 import { ModelStrip } from "../poses/ModelScreen";
 import { fitScreen, home, type Placement } from "./alignment";
 import { apply, center, identity, scaleOf } from "./tracking";
-import { outlineFor, windowPortrait } from "./contour";
+import { outlineFor } from "./contour";
 import { useScene } from "./useScene";
 import "./anchor.css";
 
 type Props = {
   guide: Guidance;
+  weatherButton: ReactNode;
   model: ModelGuide;
   video: RefObject<HTMLVideoElement | null>;
   image: ReactNode;
@@ -53,6 +54,7 @@ type Props = {
 };
 export function FollowCamera({
   guide,
+  weatherButton,
   model,
   video,
   image,
@@ -77,7 +79,6 @@ export function FollowCamera({
   const [asked, ask] = useState(false);
   const [adjust, set] = useState<Placement>(() => ({
     ...home,
-    zoom: guide.instant && target === ref?.target ? 1.76 : 1,
     mirror: model.session?.mirror ?? false,
   }));
   const size = useMemo(
@@ -89,18 +90,15 @@ export function FollowCamera({
   );
   const { w, h } = size;
   const screen = useMemo(
-    () => place(target ?? windowPortrait(), ratio).screen,
+    () => (target ? place(target, ratio).screen : undefined),
     [target, ratio],
   );
-  const path = useMemo(
-    () => (target ? outlineFor(screen) : ""),
-    [screen, target],
-  );
+  const path = useMemo(() => (screen ? outlineFor(screen) : ""), [screen]);
   const layout = useMemo(
-    () => fitScreen(screen, size, adjust),
+    () => screen && fitScreen(screen, size, adjust),
     [screen, size, adjust],
   );
-  const active = enabled && !!track && !!target;
+  const active = enabled && !!track && !!screen && !!layout;
   const view = useScene(
     video,
     active ? track : undefined,
@@ -196,7 +194,7 @@ export function FollowCamera({
   }
   function changePose(t: Target) {
     model.stop();
-    set({ ...home, zoom: guide.instant && t === ref?.target ? 1.76 : 1 });
+    set(home);
     showPhoto(false);
     toggle(true);
     onPose(t);
@@ -223,6 +221,7 @@ export function FollowCamera({
           <Scan size={19} />
           {target ? "轮廓跟拍" : guide.name}
         </strong>
+        {weatherButton}
         <button
           type="button"
           className="anchorToggle"
@@ -536,11 +535,7 @@ export function FollowCamera({
                   </button>
                   <button
                     onClick={() => {
-                      set({
-                        ...home,
-                        zoom:
-                          guide.instant && target === ref?.target ? 1.76 : 1,
-                      });
+                      set(home);
                       model.reflect(false);
                       toggle(true);
                       show(false);
@@ -603,18 +598,16 @@ export function FollowCamera({
                 ))}
               </div>
             )}
-            {!guide.instant && (
-              <div className="anchorNotes">
-                {Object.values({
-                  camera: guide.plan.camera,
-                  pose: guide.plan.pose,
-                  stop: guide.plan.stop,
-                  settings: guide.plan.settings,
-                }).map((line, i) => (
-                  <p key={i}>{line}</p>
-                ))}
-              </div>
-            )}
+            <div className="anchorNotes">
+              {Object.values({
+                camera: guide.plan.camera,
+                pose: guide.plan.pose,
+                stop: guide.plan.stop,
+                settings: guide.plan.settings,
+              }).map((line, i) => (
+                <p key={i}>{line}</p>
+              ))}
+            </div>
           </section>
         </div>
       )}

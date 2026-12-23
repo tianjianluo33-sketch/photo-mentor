@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from "react";
-import { Grid3x3, Images, SwitchCamera, X } from "lucide-react";
+import { CloudSun, Grid3x3, Images, SwitchCamera, X } from "lucide-react";
 import { canvas, dimensions, type Guide, type Source } from "./vision";
 import type { Reference } from "./References";
 import type { Target } from "./poses/body";
@@ -20,7 +20,6 @@ export type CameraMode = "creative" | "quick" | "follow";
 export type Guidance = {
   name: string;
   canPose?: boolean;
-  instant?: boolean;
   plan: Guide;
   ref?: Reference;
   target?: Target;
@@ -50,13 +49,15 @@ export function stillJPEG(
 type Props = {
   model: ModelGuide;
   mode: CameraMode;
+  preparingGuide: boolean;
+  onWeather: () => void;
   guide?: Guidance;
   initialLens: Lens;
   busy: boolean;
   auto: boolean;
   disableAuto: () => void;
   onClose: (error?: string) => void;
-  onMode: (m: CameraMode) => void;
+  onMode: (m: "creative" | "quick") => void;
   onShutter: (src: string, source: Lens) => void;
   onAlbum: () => void;
   onImport: () => void;
@@ -66,6 +67,8 @@ type Props = {
 export function CameraView({
   model,
   mode,
+  preparingGuide,
+  onWeather,
   guide,
   initialLens,
   busy,
@@ -256,11 +259,22 @@ export function CameraView({
     requestZoom(false);
     flip(lens === "user" ? "environment" : "user");
   }
+  const weatherButton = (
+    <button
+      className="glass"
+      aria-label="查看天气"
+      aria-haspopup="dialog"
+      onClick={onWeather}
+    >
+      <CloudSun size={21} />
+    </button>
+  );
   if (mode === "follow" && guide)
     return (
       <FollowCamera
         model={model}
         guide={guide}
+        weatherButton={weatherButton}
         video={video}
         image={image}
         track={track}
@@ -306,6 +320,7 @@ export function CameraView({
         ) : (
           <strong>创意拍摄</strong>
         )}
+        {weatherButton}
         <button
           className="glass"
           aria-label="九宫格"
@@ -359,6 +374,8 @@ export function CameraView({
               "直接拍照，照片留在本机"
             ) : auto ? (
               <button onClick={disableAuto}>已开启拍后自动分析 · 关闭</button>
+            ) : preparingGuide ? (
+              "先拍现场照，确认跟拍后再显示轮廓"
             ) : (
               "先拍一张现场照，拍完再分析"
             )}
