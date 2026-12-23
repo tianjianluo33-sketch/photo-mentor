@@ -3,9 +3,9 @@ import { ChevronDown, Scan, RefreshCw, Cloud } from "lucide-react";
 import { portraitEndpoint, requestPose } from "../../portraitClient";
 import { loadPhoto } from "../vision";
 import { stillJPEG } from "../CameraView";
-import { referenceTarget, type Target } from "./body";
+import { type Target } from "./body";
 import { manualTarget, planTarget, presets } from "./plan";
-import { fromMask, outlineFor } from "../anchor/contour";
+import { outlineFor } from "../anchor/contour";
 import { place } from "./layout";
 import "./poses.css";
 
@@ -69,7 +69,7 @@ export function usePose(src?: string, proposal?: Target, key = src) {
           label: "AI 推测",
         });
       } else {
-        const { detectReference } = await import("./detect");
+        const { detectOutline } = await import("./detect");
         // Bound the returned segmentation buffer on high-resolution phone photos.
         const scale = Math.min(
           1,
@@ -81,36 +81,8 @@ export function usePose(src?: string, proposal?: Target, key = src) {
         input
           .getContext("2d")!
           .drawImage(image, 0, 0, input.width, input.height);
-        const raw = await detectReference(
-          input,
-          signal,
-          mode === "heavy",
-          true,
-        ).catch(() => detectReference(input, signal, mode === "heavy"));
-        try {
-          const detected = referenceTarget(raw, input.width, input.height);
-          const screen = detected?.screen;
-          if (screen && raw.segmentationMasks?.length) {
-            const index = raw.landmarks.findIndex(
-              (p) =>
-                p[11] &&
-                p[12] &&
-                Math.abs(p[11].x * input.width - screen.image.ls![0]) < 0.01 &&
-                Math.abs(p[12].y * input.height - screen.image.rs![1]) < 0.01,
-            );
-            const mask = raw.segmentationMasks[index];
-            if (mask) {
-              try {
-                screen.outline = fromMask(screen, mask);
-              } catch {
-                /* Use only the observed joints when this mask is unavailable. */
-              }
-            }
-          }
-          finish(detected, detected ? undefined : "没有识别出清晰的人物。");
-        } finally {
-          raw.close();
-        }
+        const detected = await detectOutline(input, signal, mode === "heavy");
+        finish(detected, detected ? undefined : "没有识别出清晰的人物。");
       }
     } catch (e) {
       finish(
