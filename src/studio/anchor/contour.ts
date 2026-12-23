@@ -2,6 +2,19 @@ import type { Target, V } from "../poses/body.ts";
 
 type Screen = NonNullable<Target["screen"]>;
 
+// Keep each row of float pixels aligned to 16 bytes. Unaligned
+// widths can abort the WASM graph when it copies a padded mask.
+// Resize only the detection canvas, never the photo saved by the user.
+export function outlineSize(sourceWidth: number, sourceHeight: number) {
+  const scale = Math.min(1, 1280 / Math.max(sourceWidth, sourceHeight));
+  const width = Math.max(4, 4 * Math.round((sourceWidth * scale) / 4));
+  const height = Math.min(
+    1280,
+    Math.max(1, Math.round((sourceHeight * width) / sourceWidth)),
+  );
+  return { width, height };
+}
+
 // Walk the exposed edges of a binary matte once, smoothing short spans.
 // Skip specks and break at the photograph boundary instead of drawing a
 // rectangle through a cropped arm or along the bottom of a half portrait.

@@ -22,7 +22,7 @@ import {
   type Landmark,
   type Screen,
 } from "../src/studio/anchor/alignment.ts";
-import { contour } from "../src/studio/anchor/contour.ts";
+import { contour, outlineSize } from "../src/studio/anchor/contour.ts";
 
 const size: Size = { w: 156, h: 208 },
   c = center(size);
@@ -191,6 +191,23 @@ test("green requires a steady half second with at least three independent pose r
   assert.equal(progress(620, false, 3), 0);
   assert.equal(progress(650, true, 4), 0);
 });
+test("reference masks use aligned rows even for 2:3 portraits and odd-width thumbnails", () => {
+  assert.deepEqual(outlineSize(960, 1440), { width: 852, height: 1278 });
+  for (const [w, h] of [
+    [853, 1280],
+    [854, 1280],
+    [501, 903],
+    [330, 495],
+    [4032, 3024],
+    [1080, 1920],
+  ]) {
+    const { width, height } = outlineSize(w, h);
+    assert.equal(width % 4, 0);
+    assert.ok(width <= 1280 && height <= 1280);
+    assert.ok(Math.abs(width / height - w / h) < 0.003);
+  }
+});
+
 test("a person's cropped mask yields an open contour without a spurious frame or tiny specks", () => {
   assert.equal(
     contour(100, 100, () => false),

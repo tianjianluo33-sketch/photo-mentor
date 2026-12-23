@@ -5,7 +5,7 @@ import { loadPhoto } from "../vision";
 import { stillJPEG } from "../CameraView";
 import { type Target } from "./body";
 import { manualTarget, planTarget, presets } from "./plan";
-import { outlineFor } from "../anchor/contour";
+import { outlineFor, outlineSize } from "../anchor/contour";
 import { place } from "./layout";
 import "./poses.css";
 
@@ -70,14 +70,13 @@ export function usePose(src?: string, proposal?: Target, key = src) {
         });
       } else {
         const { detectOutline } = await import("./detect");
-        // Bound the returned segmentation buffer on high-resolution phone photos.
-        const scale = Math.min(
-          1,
-          1280 / Math.max(image.naturalWidth, image.naturalHeight),
+        const { width, height } = outlineSize(
+          image.naturalWidth,
+          image.naturalHeight,
         );
         const input = document.createElement("canvas");
-        input.width = Math.max(1, Math.round(image.naturalWidth * scale));
-        input.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        input.width = width;
+        input.height = height;
         input
           .getContext("2d")!
           .drawImage(image, 0, 0, input.width, input.height);
