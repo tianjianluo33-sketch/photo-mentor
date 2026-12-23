@@ -1479,9 +1479,37 @@ body:has(.cameraScreen) {
   text-decoration: none;
   min-height: 40px;
 }
-.reviewStart h2 {
-  font-size: 21px;
-  margin-bottom: 5px;
+.sceneConsent {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sceneConsent .dataInfo {
+  flex: none;
+  font-size: 13px;
+}
+.referenceActions {
+  justify-content: space-around;
+  flex-wrap: wrap;
+}
+.referenceActions .link,
+.sceneOptions .link {
+  min-height: 40px;
+  font-size: 14px;
+}
+.sceneOptions {
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.sceneOptions .endAnalysis {
+  color: var(--sub);
+  font-size: 13px;
+}
+.sceneExtra summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: var(--sub);
+  font-size: 14px;
 }
 .reviewStart .autoChoice {
   display: flex;
@@ -1500,22 +1528,43 @@ body:has(.cameraScreen) {
   text-align: center;
   align-items: center;
 }
-.pending svg {
-  color: var(--pri);
-  animation: shimmer 1.4s ease-in-out infinite alternate;
+.sceneProgress {
+  width: 100%;
+  font-size: 14px;
+  text-align: left;
+  padding: 8px 0;
 }
-@keyframes shimmer {
-  from {
-    transform: scale(0.9);
-    opacity: 0.48;
-  }
+.sceneProgress [aria-hidden] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 9px;
+}
+.sceneProgress i {
+  background: var(--line);
+  height: 5px;
+  border-radius: 6px;
+}
+.sceneProgress i.done {
+  background: var(--accent);
+}
+.sceneProgress i.current {
+  background: linear-gradient(
+      105deg,
+      var(--accent) 15%,
+      #ffd8ae 50%,
+      var(--accent) 85%
+    )
+    100% 50% / 250% 100%;
+  animation: scene-working 1.45s ease-in-out infinite;
+}
+@keyframes scene-working {
   to {
-    transform: scale(1.1);
-    opacity: 1;
+    background-position: 0 50%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pending svg {
+  .sceneProgress i.current {
     animation: none;
   }
 }
@@ -1525,34 +1574,12 @@ body:has(.cameraScreen) {
   gap: 26px;
   align-items: start;
 }
-.sceneSummary strong {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--pri);
-  font-size: 14px;
-}
-.sceneSummary p {
-  font-size: 15px;
-  margin: 6px 0;
-  line-height: 1.55;
-}
-.sceneSummary small svg {
-  color: #ba7720;
-}
-.sceneSummary .scenePhoto {
-  margin-bottom: 14px;
-}
 .sceneSummary .scenePhoto img {
   height: min(43svh, 380px);
 }
 .enlarged .scenePhoto img {
   height: auto;
   max-height: 72svh;
-}
-.reanalyze {
-  min-height: 36px;
-  font-size: 13px;
 }
 .ideaBoard {
   gap: 12px;
@@ -1575,20 +1602,11 @@ body:has(.cameraScreen) {
   line-height: 1.3;
   font-weight: 590;
 }
-.ideaTabs small {
-  font-size: 11px;
-  font-weight: 680;
-  letter-spacing: 0.08em;
-  color: #918eb0;
-}
 .ideaTabs button[aria-pressed="true"] {
   color: white;
   border-color: transparent;
   background: linear-gradient(115deg, #5253df, #765bef);
   box-shadow: 0 5px 10px #584ce31f;
-}
-.ideaTabs button[aria-pressed="true"] small {
-  color: #e6e5ff;
 }
 .ideaCard,
 .web {
@@ -1610,27 +1628,6 @@ body:has(.cameraScreen) {
 .ideaCard strong {
   font-size: 16px;
   line-height: 1.5;
-}
-.ideaCard dl {
-  margin: 0;
-  display: grid;
-  gap: 10px;
-}
-.ideaCard dl > div {
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  gap: 5px;
-}
-.ideaCard dt {
-  font-size: 13px;
-  line-height: 1.8;
-  color: #686b8b;
-}
-.ideaCard dd {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.55;
-  color: #343650;
 }
 .ideaCard .actions button {
   padding: 9px 5px;
@@ -1733,71 +1730,27 @@ body:has(.cameraScreen) {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
-  .sceneResults:not(.enlarged) .sceneSummary {
-    display: grid;
-    grid-template-columns: 28% minmax(0, 1fr);
-    gap: 13px;
-    align-items: center;
-  }
-  .sceneResults:not(.enlarged) .scenePhoto {
-    margin: 0;
-    border-radius: 15px;
-    background: #e8e8f5;
-  }
   .sceneResults:not(.enlarged) .scenePhoto img {
-    height: 130px;
-    object-fit: cover;
+    height: clamp(120px, 19svh, 198px);
   }
-  .sceneSummary p {
-    font-size: 14px;
-    margin: 4px 0;
-  }
-  .sceneSummary small {
-    font-size: 12px;
+  .ideaBoard > .poseChoice .outlinePreview svg {
+    height: clamp(124px, 18svh, 192px);
   }
   .sceneAside .reviewTools {
-    gap: 9px;
-    justify-content: flex-start;
-  }
-  .sceneAside .reviewTools a {
-    font-size: 0;
-    gap: 0;
-    width: 33px;
-  }
-  .sceneAside .reviewTools button,
-  .sceneAside .reanalyze {
-    font-size: 12px;
-  }
-  .sceneAside {
-    position: relative;
-  }
-  .sceneAside .reanalyze {
-    position: absolute;
-    right: 0;
-    transform: translateY(-38px);
-  }
-  .sceneAside .reanalyze:active {
-    transform: translateY(-38px) scale(0.98);
+    gap: 5px;
+    margin: 0;
   }
   .ideaCard,
   .web {
     padding: 13px;
   }
-  .ideaCard dd {
-    font-size: 14px;
-  }
   .ideaTabs button {
-    font-size: 13px;
     padding: 9px 5px;
-  }
-  .ideaCard dl {
-    gap: 6px;
+    min-height: 42px;
+    letter-spacing: 0.08em;
   }
   .ideaCard strong {
     font-size: 15px;
-  }
-  .ideaCard dl > div {
-    grid-template-columns: 34px 1fr;
   }
   .ideaBoard,
   .ideaCard {
@@ -1878,12 +1831,10 @@ body:has(.cameraScreen) {
   font-size: 12px;
 }
 @media (max-width: 355px) {
-  .sceneAside .reviewTools {
-    gap: 5px;
-    padding-right: 0;
-  }
-  .sceneAside .reviewTools a {
-    width: 22px;
+  .reviewTools .link,
+  .sceneOptions .link {
+    font-size: 12px;
+    gap: 3px;
   }
   .sceneAside .reanalyze {
     gap: 2px;

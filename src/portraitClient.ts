@@ -168,8 +168,14 @@ export async function requestScene(
   context: SceneContext,
   signal: AbortSignal,
   operation?: ReturnType<typeof crypto.randomUUID>,
+  detailed = false,
 ) {
-  const data = await request("/scene", { photo, context }, signal, operation);
+  const data = await request(
+    "/scene",
+    { photo, context, detailed },
+    signal,
+    operation,
+  );
   if (!isSceneAnalysis(data?.analysis) || typeof data.ticket !== "string")
     throw new Error("现场分析不完整，请重试。");
   return {

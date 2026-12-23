@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Draft } from "./review";
+import { SceneProgress, type Stage } from "./SceneProgress";
 import { Privacy } from "./Privacy";
 import { PoseChoice, usePose, followLabel } from "./poses/PoseChoice";
 import type { Target } from "./poses/body";
@@ -13,7 +14,6 @@ import {
   RefreshCw,
   Sparkles,
   Download,
-  Sun,
   ChevronDown,
   Maximize2,
 } from "lucide-react";
@@ -27,11 +27,9 @@ import { stillJPEG } from "./CameraView";
 import { WebPhotos, PhotoSources, type Reference } from "./References";
 import {
   type Idea,
-  type Focus,
   sceneContext,
   type SceneAnalysis,
   type ShotSource,
-  subjectsWithAuto,
 } from "./scene";
 import {
   type Profile,
@@ -146,7 +144,7 @@ export function CreativeReview({
   );
   const [selected, select] = useState(0);
   const [claude, enableClaude] = useState(false);
-  const [focus, choose] = useState<Focus>("自动");
+  const [stage, changeStage] = useState<Stage>("prepare");
   const [busy, setBusy] = useState<"analysis" | number | null>(null);
   const [error, alert] = useState("");
   const [generated, save] = useState<Record<number, string>>({});
@@ -169,7 +167,7 @@ export function CreativeReview({
     if (req.current || clearing) return;
     setAuto(again && shot.source !== "album" && !shot.demo);
     propose(false);
-    void analyze();
+    void analyze(!!analysis && !demo);
   }
   const [large, enlarge] = useState(false);
   const ticket = useRef("");
@@ -224,11 +222,12 @@ export function CreativeReview({
     );
     setClearing(false);
   }
-  async function analyze() {
+  async function analyze(detailed = false) {
     if (req.current || !portraitEndpoint || blocked) return;
     const task = new AbortController();
     setCleanup("");
     req.current = task;
+    changeStage("prepare");
     setBusy("analysis");
     alert("");
     showManual(false);
@@ -236,18 +235,20 @@ export function CreativeReview({
       const img = await loadPhoto(shot.src);
       if (task.signal.aborted) return;
       const photo = stillJPEG(img, 1280, 0.82);
+      changeStage("analyze");
       operation.current ??= crypto.randomUUID();
       const result = await requestScene(
         photo,
         sceneContext(
           profile,
           shot.source,
-          focus,
+          "自动",
           img.naturalWidth,
           img.naturalHeight,
         ),
         task.signal,
         operation.current,
+        detailed,
       );
       operation.current = undefined;
       if (task.signal.aborted) {
@@ -347,26 +348,10 @@ export function CreativeReview({
       {cleanup && <small role="status">{cleanup}</small>}
       {!analysis && ticket.current && !clearing && (
         <button className="link endAnalysis" onClick={() => void endAnalysis()}>
-          结束分析并清除项目暂存
+          结束并清除暂存
         </button>
       )}
     </>
-  );
-  const focusPicker = (
-    <div className="row chips" aria-label="拍摄重点">
-      {subjectsWithAuto.map((s) => (
-        <button
-          key={s}
-          aria-pressed={s === focus}
-          onClick={() => {
-            if (s !== focus) operation.current = undefined;
-            choose(s);
-          }}
-        >
-          {s}
-        </button>
-      ))}
-    </div>
   );
   const photo = (
     <button
@@ -380,13 +365,13 @@ export function CreativeReview({
   );
   const consent = (
     <>
-      <small>
-        请先征得被拍者同意。OpenAI
-        会分析压缩照与偏好，并对照图库缩略图筛选相似实拍。
-        图库检索使用关键词和分类。照片在项目服务内存中保留约 10
-        分钟。分析、比对与生图均使用模型额度。
-      </small>
-      <Privacy />
+      <div className="sceneConsent">
+        <small>
+          请先征得被拍者同意。压缩照与偏好发给
+          OpenAI，图库只收搜索词。项目暂存约 10 分钟，消耗 AI 额度。
+        </small>
+        <Privacy />
+      </div>
       {shot.source !== "album" && !shot.demo && (
         <label className="autoChoice">
           <input
@@ -403,7 +388,7 @@ export function CreativeReview({
   const handPick = (
     <button className="link" onClick={() => importRef(choice)}>
       <Images size={16} />
-      导入自己的参考图
+      导入参考图
     </button>
   );
 
@@ -416,10 +401,8 @@ export function CreativeReview({
         </div>
         <section className="stack options">
           {busy === "analysis" ? (
-            <div role="status" className="pending stack">
-              <Sparkles size={26} />
-              <h2>正在分析这张照片</h2>
-              <p>看看主体、光线和背景，找出三个值得尝试的角度。</p>
+            <div className="pending stack">
+              <SceneProgress stage={stage} />
               <button className="link" onClick={cancel}>
                 取消分析
               </button>
@@ -433,11 +416,6 @@ export function CreativeReview({
                 </p>
               ) : (
                 <>
-                  <div>
-                    <h2>这里可以怎么拍？</h2>
-                    <p>分析这张现场照，给你三种拍法和相似实拍。</p>
-                  </div>
-                  {focusPicker}
                   {!blocked && consent}
                   {error && <p role="alert">{error}</p>}
                   <button
@@ -452,12 +430,21 @@ export function CreativeReview({
                         ? "重试分析"
                         : "同意并分析这张照片"}
                   </button>
-                  <button className="link" onClick={() => showManual(!manual)}>
-                    {manual ? "收起搜索" : "自己找参考图"}
-                    <ChevronDown size={16} />
-                  </button>
                 </>
               )}
+              <div className="row referenceActions">
+                {!offline && (
+                  <button
+                    className="link"
+                    aria-expanded={manual}
+                    onClick={() => showManual(!manual)}
+                  >
+                    {manual ? "收起搜索" : "找参考图"}
+                    <ChevronDown size={16} />
+                  </button>
+                )}
+                {handPick}
+              </div>
               {(manual || offline) && (
                 <WebPhotos
                   needsScene={shot.demo}
@@ -470,7 +457,6 @@ export function CreativeReview({
                   在本机调色
                 </button>
               )}
-              {handPick}
             </>
           )}
         </section>
@@ -482,58 +468,46 @@ export function CreativeReview({
       <aside className="sceneAside">
         <div className="sceneSummary">
           {photo}
-          <div>
-            <strong>
-              <Sparkles size={15} />{" "}
-              {demo
-                ? "教学示例"
-                : shot.source === "user" && subject === "人像"
-                  ? "自拍 · AI 分析"
-                  : subject + " · AI 分析"}
-            </strong>
-            <p>{analysis.observation}</p>
-            <small>
-              <Sun size={14} /> {analysis.light}
-            </small>
-          </div>
+          {demo && <small>教学示例</small>}
         </div>
         {actions}
-        {!offline && (
-          <button
-            className="link reanalyze"
-            aria-expanded={editor}
-            onClick={() => setEditor(!editor)}
-          >
-            <RefreshCw size={14} />
-            {demo ? "用 AI 重新分析样片" : "调整拍摄重点"}
-            <ChevronDown size={15} />
-          </button>
-        )}
-        {ticket.current && !clearing && (
-          <button
-            className="link endAnalysis"
-            onClick={() => void endAnalysis()}
-          >
-            结束分析并清除项目暂存
-          </button>
-        )}
+        <div className="row between sceneOptions">
+          {!offline && (
+            <button
+              className="link reanalyze"
+              aria-expanded={editor}
+              onClick={() => setEditor(!editor)}
+            >
+              <RefreshCw size={14} />
+              {demo ? "用 AI 分析样片" : "深入分析"}
+              <ChevronDown size={15} />
+            </button>
+          )}
+          {ticket.current && !clearing && (
+            <button
+              className="link endAnalysis"
+              onClick={() => void endAnalysis()}
+            >
+              结束并清除暂存
+            </button>
+          )}
+        </div>
         {editor && (
           <div className="stack message">
-            {focusPicker}
             {consent}
             <button
               className="primary"
               disabled={busy !== null || blocked}
               onClick={approve}
             >
-              同意并重新分析
+              {demo ? "同意并分析样片" : "同意并深入分析"}
             </button>
           </div>
         )}
       </aside>
       <section className="ideaBoard stack">
         <div className="ideaTabs" aria-label="三种拍法">
-          {analysis.ideas.map((it, i) => (
+          {analysis.ideas.map((_, i) => (
             <button
               key={i}
               aria-pressed={i === selected}
@@ -542,30 +516,16 @@ export function CreativeReview({
                 alert("");
               }}
             >
-              <small>0{i + 1}</small>
-              {it.title}
+              0{i + 1}
             </button>
           ))}
         </div>
-        <WebPhotos
-          needsScene={shot.demo}
-          key={ticket.current}
-          ticket={ticket.current}
-          claude={claude}
-          original={shot.src}
-          scene={demo ? undefined : analysis}
-          selected={selected}
-          autoQuery={idea.query}
-          subject={subject}
-          large={prefersLarge(profile)}
-          useRefImage={(ref) => follow({ ...choice, ref })}
-        />
         {!shot.demo && !src && subject === "人像" && (
           <PoseChoice key={selected} pose={pose} />
         )}
         <div className="ideaCard stack">
           <div className="row between">
-            <strong>{idea.why}</strong>
+            <strong>{idea.camera}</strong>
             <button
               className={"icon" + (liked ? " liked" : "")}
               aria-label={"喜欢这个风格 · " + recipes[idea.look].name}
@@ -582,33 +542,6 @@ export function CreativeReview({
               <Heart size={18} fill={liked ? "currentColor" : "none"} />
             </button>
           </div>
-          <dl>
-            {[
-              ["机位", idea.camera],
-              [
-                subject === "人像"
-                  ? "姿势"
-                  : subject === "静物"
-                    ? "摆放"
-                    : "前景",
-                idea.pose,
-              ],
-              ["构图", idea.stop],
-              ["对焦", idea.settings],
-            ].map(([label, text]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{text}</dd>
-              </div>
-            ))}
-          </dl>
-          {claude && (
-            <ClaudeIdeas
-              key={ticket.current}
-              ticket={ticket.current}
-              selected={selected}
-            />
-          )}
           {error && <p role="alert">{error}</p>}
           {src && (
             <figure className="aiReference">
@@ -628,7 +561,7 @@ export function CreativeReview({
                   ref: src
                     ? {
                         src,
-                        name: idea.title,
+                        name: "拍法 0" + (selected + 1),
                         source: demo ? "教学样片" : "AI 生成",
                         plan: idea,
                       }
@@ -659,8 +592,31 @@ export function CreativeReview({
             </div>
           )}
         </div>
-        <PhotoSources />
+        <WebPhotos
+          needsScene={shot.demo}
+          key={ticket.current}
+          ticket={ticket.current}
+          claude={claude}
+          original={shot.src}
+          scene={demo ? undefined : analysis}
+          selected={selected}
+          autoQuery={idea.query}
+          subject={subject}
+          large={prefersLarge(profile)}
+          useRefImage={(ref) => follow({ ...choice, ref })}
+        />
         {handPick}
+        {claude && (
+          <details className="sceneExtra">
+            <summary>更多创意</summary>
+            <ClaudeIdeas
+              key={ticket.current}
+              ticket={ticket.current}
+              selected={selected}
+            />
+          </details>
+        )}
+        <PhotoSources />
       </section>
     </div>
   );

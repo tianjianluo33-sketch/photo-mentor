@@ -25,12 +25,7 @@ export type Guidance = {
   target?: Target;
 };
 
-export function stillJPEG(
-  src: Source,
-  limit = 2160,
-  quality = 0.94,
-  mirror = false,
-) {
+export function stillJPEG(src: Source, limit = 2160, quality = 0.94) {
   const [w, h] = dimensions(src);
   if (!w || !h) throw Error("请等取景画面出现。");
   const f = Math.min(1, limit / Math.max(w, h));
@@ -38,10 +33,6 @@ export function stillJPEG(
     Math.max(1, Math.round(w * f)),
     Math.max(1, Math.round(h * f)),
   );
-  if (mirror) {
-    ctx.translate(ctx.canvas.width, 0);
-    ctx.scale(-1, 1);
-  }
   ctx.drawImage(src, 0, 0, ctx.canvas.width, ctx.canvas.height);
   return ctx.canvas.toDataURL("image/jpeg", quality);
 }
@@ -225,10 +216,9 @@ export function CameraView({
     };
   }, [lens, suspended, enhanced, generation]);
   const front = actualLens.current === "user";
-  const mirrored = mode === "follow" && front;
   const image = (
     <video
-      style={mirrored ? { transform: "scaleX(-1)" } : cropStyle(framing.crop)}
+      style={cropStyle(framing.crop)}
       ref={video}
       muted
       playsInline
@@ -242,11 +232,10 @@ export function CameraView({
   );
   function shoot() {
     try {
-      // Encode only the video. On the selfie lens the finished portrait
-      // has exactly the same handedness as the mirrored guide and preview.
+      // Both lenses share raw pixel coordinates. Only the guide can be flipped.
       onShutter(
         framing.crop.size === 1
-          ? stillJPEG(video.current!, 2160, 0.94, mirrored)
+          ? stillJPEG(video.current!)
           : framedJPEG(video.current!, framing.crop),
         actualLens.current,
       );

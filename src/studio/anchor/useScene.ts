@@ -238,14 +238,13 @@ export function useScene(
       )
         stillAt = now;
       previous = motion;
-      const camera = cameraCue(motion, size, front);
+      const camera = cameraCue(motion, size);
       let cue: Cue;
       if (camera) cue = camera;
       else if (actual.detector === "limited") cue = { text: "请手动对齐轮廓" };
       else if (actual.detector === "loading") cue = { text: "正在识别人物…" };
       else if (now - actual.at > 550) cue = { text: "等待人物入镜" };
-      else
-        cue = personCue(actual.landmarks, layout, motion, size, front, mirror);
+      else cue = personCue(actual.landmarks, layout, motion, size, mirror);
       if (tracking !== "scene" && cue.aligned) cue = { text: "请手动确认距离" };
       const progress = check(
         now,

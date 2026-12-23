@@ -125,14 +125,10 @@ export function foreground(people: Landmark[][], size: Size) {
     );
 }
 
-export function cameraCue(
-  m: Transform,
-  size: Size,
-  front: boolean,
-): Cue | undefined {
+export function cameraCue(m: Transform, size: Size): Cue | undefined {
   const c = center(size),
     target = apply(m, c);
-  const x = ((target.x - c.x) / size.w) * (front ? -1 : 1),
+  const x = (target.x - c.x) / size.w,
     y = (target.y - c.y) / size.h;
   if (Math.max(Math.abs(x), Math.abs(y)) > 0.034) {
     if (Math.abs(x) > Math.abs(y))
@@ -149,13 +145,12 @@ export function cameraCue(
 }
 
 // Always compare the raw camera landmarks with the same raw projection.
-// The view mirror and the optional user-requested pose flip are independent.
+// Manually flipping a pose swaps its joint labels, never the camera axes.
 export function personCue(
   people: Landmark[][],
   layout: Layout,
   m: Transform,
   size: Size,
-  front: boolean,
   flipped: boolean,
 ): Cue {
   const { joints: j, radius } = layout;
@@ -168,7 +163,7 @@ export function personCue(
     r = pixel(p[12]);
   const at = mean(l, r),
     goal = apply(m, j.neck!);
-  const dx = (goal.x - at.x) * (front ? -1 : 1),
+  const dx = goal.x - at.x,
     dy = goal.y - at.y;
   const unit = radius * scaleOf(m);
   if (Math.abs(dx) > Math.max(0.046 * size.w, 0.49 * unit))

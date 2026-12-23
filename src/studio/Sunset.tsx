@@ -6,7 +6,7 @@ import {
   Camera,
   ChevronRight,
   CloudSun,
-  Globe,
+  Ellipsis,
   Image,
   MessageCircleMore,
   Moon,
@@ -14,7 +14,7 @@ import {
   SlidersHorizontal,
   Sparkle,
   Sun,
-  UserRound,
+  X,
 } from "lucide-react";
 import { clock, forecastHour, sunDay } from "./sky";
 import type { WeatherState } from "./Weather";
@@ -163,12 +163,57 @@ function SunsetLight({ moving, dark }: { moving: boolean; dark: boolean }) {
   );
 }
 
-const tools = [
-  ["web", Globe, "找参考图"],
-  ["guide", Scan, "轮廓跟拍"],
+const moreItems = [
   ["learn", BookOpen, "摄影练习"],
   ["buddy", MessageCircleMore, "拍摄伙伴"],
+  ["profile", SlidersHorizontal, "拍摄偏好"],
 ] as const;
+
+function MoreMenu({ goto }: { goto: Nav }) {
+  const menu = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button
+        className="sun-more"
+        aria-haspopup="dialog"
+        onClick={() => menu.current?.showModal()}
+      >
+        <Ellipsis size={19} />
+        更多
+      </button>
+      <dialog
+        className="sun-menu"
+        ref={menu}
+        aria-label="更多"
+        onClick={(e) => {
+          if (e.target === menu.current) menu.current?.close();
+        }}
+      >
+        <div>
+          <div className="row between">
+            <b>更多</b>
+            <button aria-label="关闭菜单" onClick={() => menu.current?.close()}>
+              <X size={20} />
+            </button>
+          </div>
+          {moreItems.map(([page, Icon, name]) => (
+            <button
+              key={page}
+              onClick={() => {
+                menu.current?.close();
+                goto(page);
+              }}
+            >
+              <Icon size={21} />
+              {name}
+              <ChevronRight size={17} />
+            </button>
+          ))}
+        </div>
+      </dialog>
+    </>
+  );
+}
 
 function LightCard({ weather, goto }: { weather: WeatherState; goto: Nav }) {
   const { place, grid } = weather;
@@ -254,9 +299,7 @@ export function SunsetHome({
             <Aperture size={29} strokeWidth={2.6} />
             FRAME
           </strong>
-          <button aria-label="拍摄偏好" onClick={() => goto("profile")}>
-            <SlidersHorizontal />
-          </button>
+          <MoreMenu goto={goto} />
         </header>
         <div className="sun-intro">
           <h1>今天想拍什么？</h1>
@@ -281,26 +324,11 @@ export function SunsetHome({
           从相册导入
           <ArrowUpRight size={18} />
         </button>
-        <section className="sun-tools">
-          <h2>拍摄工具</h2>
-          <div>
-            {tools.map(([page, Icon, name]) => (
-              <button key={page} onClick={() => goto(page)}>
-                <span className="sun-symbol">
-                  <Icon strokeWidth={1.6} />
-                  {page === "guide" && <UserRound />}
-                  {page === "buddy" && <Sparkle fill="currentColor" />}
-                </span>
-                {name}
-              </button>
-            ))}
-          </div>
-        </section>
         {tip && (
-          <button className="sun-tip" onClick={() => goto("buddy")}>
+          <p className="sun-tip">
             <Sparkle size={17} />
             {tip}
-          </button>
+          </p>
         )}
       </div>
     </div>

@@ -32,7 +32,7 @@ async function thumbnail(item: Result, signal: AbortSignal) {
   image.referrerPolicy = "no-referrer";
   const abort = () => image.removeAttribute("src");
   signal.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(abort, 4500);
+  const timer = setTimeout(abort, 2500);
   try {
     image.src = item.thumbnail ?? item.src;
     await image.decode();
@@ -56,44 +56,59 @@ async function thumbnail(item: Result, signal: AbortSignal) {
   }
 }
 
+type Candidate = NonNullable<Awaited<ReturnType<typeof thumbnail>>>;
+
+function distinctPhoto(
+  next: Candidate,
+  original: Appearance,
+  photos: Candidate[],
+) {
+  return (
+    next.jpeg.length <= 95_000 &&
+    !(original.color > 14 && next.stats.color < 8) &&
+    toneDifference(original, next.stats) >= 4 &&
+    !photos.some((p) => toneDifference(p.stats, next.stats) < 5)
+  );
+}
+
 async function loadCandidates(
   pool: Result[],
   original: Appearance,
   signal: AbortSignal,
+  prefetched: Map<string, ReturnType<typeof thumbnail>>,
+  count: (n: number, photo?: Candidate) => void,
 ) {
-  type Candidate = NonNullable<Awaited<ReturnType<typeof thumbnail>>>;
-  const photos: Candidate[] = [];
-  let decoded = false;
-  const until = Date.now() + 12500;
-  // Keep the original aspect ratio and bind each thumbnail to its source.
-  let budget = 1_180_000;
-  for (
-    let index = 0;
-    index < pool.length && photos.length < maxCandidates && Date.now() < until;
-    index += 5
-  ) {
-    signal.throwIfAborted();
-    const batch = await Promise.all(
-      pool.slice(index, index + 5).map((item) => thumbnail(item, signal)),
-    );
-    for (const next of batch) {
-      if (!next) continue;
-      decoded = true;
-      if (
-        next.jpeg.length > 95_000 ||
-        next.jpeg.length > budget ||
-        (original.color > 14 && next.stats.color < 8) ||
-        toneDifference(original, next.stats) < 4 ||
-        photos.some((p) => toneDifference(p.stats, next.stats) < 5)
-      )
-        continue;
-      budget -= next.jpeg.length;
-      photos.push(next);
-      if (photos.length === maxCandidates) break;
+  // Rolling slots let a fast thumbnail start as soon as one slot frees up.
+  // Restore source order before deduplication and numbering for the model.
+  const loaded: (Candidate | undefined)[] = [];
+  let cursor = 0,
+    completed = 0;
+  const until = Date.now() + 4500;
+  async function worker() {
+    while (cursor < pool.length && Date.now() < until) {
+      signal.throwIfAborted();
+      const i = cursor++;
+      const item = pool[i];
+      loaded[i] = await (prefetched.get(item.src) ?? thumbnail(item, signal));
+      count(++completed, loaded[i]);
     }
   }
+  await Promise.all(Array.from({ length: Math.min(6, pool.length) }, worker));
   signal.throwIfAborted();
-  if (!decoded) throw Error("候选照片加载失败，请稍后重试。");
+  if (!loaded.some(Boolean)) throw Error("候选照片加载失败，请稍后重试。");
+  const photos: Candidate[] = [];
+  let budget = 1_180_000;
+  for (const next of loaded) {
+    if (
+      !next ||
+      next.jpeg.length > budget ||
+      !distinctPhoto(next, original, photos)
+    )
+      continue;
+    budget -= next.jpeg.length;
+    photos.push(next);
+    if (photos.length === maxCandidates) break;
+  }
   return photos;
 }
 
@@ -102,15 +117,38 @@ export async function similarPhotos(
   ticket: string,
   original: string,
   signal: AbortSignal,
-  progress: (s: string) => void,
+  progress: (stage: "load" | "match", detail: string) => void,
+  preview: (items: Result[]) => void,
 ): Promise<RankedPhoto[]> {
-  const pool = await sceneCandidates(scene, signal);
+  const early = new Map<string, ReturnType<typeof thumbnail>>();
+  // Source lookups, the local appearance sample and the first thumbnails
+  // overlap. Aborted prefetches may outlive an unused source, so settle them.
+  const [pool, stats] = await Promise.all([
+    sceneCandidates(scene, signal, (items) => {
+      for (const item of items.slice(0, 2)) {
+        if (!early.has(item.src) && early.size < 6)
+          early.set(
+            item.src,
+            thumbnail(item, signal).catch(() => undefined),
+          );
+      }
+    }),
+    loadPhoto(original).then(sample),
+  ]);
+  signal.throwIfAborted();
   if (!pool.length) return [];
-  progress("正在查看候选照片…");
-  const stats = sample(await loadPhoto(original));
-  const batch = await loadCandidates(pool, stats, signal);
+  const ready: Candidate[] = [];
+  const update = (n: number, next?: Candidate) => {
+    progress("load", "读取候选照片 · " + n + "/" + pool.length);
+    if (next && ready.length < 5 && distinctPhoto(next, stats, ready)) {
+      ready.push(next);
+      preview(ready.map((c) => c.item));
+    }
+  };
+  update(0);
+  const batch = await loadCandidates(pool, stats, signal, early, update);
   if (!batch.length) return [];
-  progress(`正在对照原片，筛选 ${batch.length} 张实拍…`);
+  progress("match", "比对 " + batch.length + " 张实拍的构图与光线");
   const matches = await requestMatches(
     ticket,
     batch.map((candidate) => candidate.jpeg),

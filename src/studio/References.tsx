@@ -8,6 +8,7 @@ import { stillJPEG } from "./CameraView";
 import { usePose, PoseChoice, followLabel } from "./poses/PoseChoice";
 import type { Target } from "./poses/body";
 import { ClaudeRank } from "./Claude";
+import { SceneProgress, type Stage } from "./SceneProgress";
 
 export type Reference = {
   src: string;
@@ -160,7 +161,9 @@ export function WebPhotos({
   const [ranked, setRanked] = useState<RankedPhoto[]>([]);
   const [order, setOrder] = useState<number[]>([]);
   const [byTaste, sortByTaste] = useState(false);
-  const [progress, report] = useState("正在按原片找实拍…");
+  const [progress, report] = useState("");
+  const [phase, changePhase] = useState<Stage | null>("search");
+  const [candidates, showCandidates] = useState<Result[]>([]);
   const [repeat, compareAgain] = useState(0);
   const [canRetry, allowRetry] = useState(false);
   // One request per photo, independent of the active idea or the keyword editor.
@@ -168,24 +171,38 @@ export function WebPhotos({
     if (!scene || !ticket || !original) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    report("正在按原片找实拍…");
+    report("");
+    changePhase("search");
+    showCandidates([]);
     allowRetry(false);
-    similarPhotos(scene, ticket, original, signal, (s) => {
-      if (!signal.aborted) report(s);
-    })
+    similarPhotos(
+      scene,
+      ticket,
+      original,
+      signal,
+      (stage, detail) => {
+        if (signal.aborted) return;
+        changePhase(stage);
+        report(detail);
+      },
+      (items) => {
+        if (!signal.aborted) showCandidates(items);
+      },
+    )
       .then((items) => {
         if (signal.aborted) return;
+        changePhase(null);
         setRanked(items);
+        if (items.length) showCandidates([]);
         setOrder([]);
         sortByTaste(false);
         report(
-          items.length
-            ? ""
-            : "没找到和原片足够相似的实拍。试试换关键词，或按方案生成参考图。",
+          items.length ? "" : "没有足够相似的实拍，可换关键词或导入参考图。",
         );
       })
       .catch((e) => {
         if (signal.aborted) return;
+        changePhase(null);
         report(e?.message || "实拍比对失败，请稍后重试。");
         allowRetry(repeat < 1 && e?.status !== 410 && e?.status !== 429);
       });
@@ -226,18 +243,21 @@ export function WebPhotos({
     return () => req.abort();
   }, [term, attempt, topic]);
   // Prioritize visual resemblance. Break ties using the chosen shooting plan.
-  const items = suggested
-    ? [...ranked]
-        .sort((a, b) =>
-          byTaste
-            ? order.indexOf(a.match.number) - order.indexOf(b.match.number)
-            : b.match.score - a.match.score ||
-              Number(b.match.idea === selected) -
-                Number(a.match.idea === selected) ||
-              a.distance - b.distance,
-        )
-        .slice(0, 5)
-    : results;
+  const showingCandidates = suggested && !ranked.length && !!candidates.length;
+  const items = showingCandidates
+    ? candidates
+    : suggested
+      ? [...ranked]
+          .sort((a, b) =>
+            byTaste
+              ? order.indexOf(a.match.number) - order.indexOf(b.match.number)
+              : b.match.score - a.match.score ||
+                Number(b.match.idea === selected) -
+                  Number(a.match.idea === selected) ||
+                a.distance - b.distance,
+          )
+          .slice(0, 5)
+      : results;
   return (
     <section
       className={"stack web" + (autoQuery ? " suggested" : "")}
@@ -247,14 +267,24 @@ export function WebPhotos({
         <b>
           <Globe size={16} />{" "}
           {suggested
-            ? "相似实拍"
+            ? showingCandidates
+              ? "图库候选"
+              : "相似实拍"
             : visual
               ? "关键词搜索"
               : autoQuery
                 ? "实拍参考"
                 : "找参考图"}
           {autoQuery && items.length > 0 && (
-            <small> · {suggested ? "点图看拍法" : "点图跟拍"}</small>
+            <small>
+              {" "}
+              ·{" "}
+              {showingCandidates
+                ? "未确认相似"
+                : suggested
+                  ? "点图看拍法"
+                  : "点图跟拍"}
+            </small>
           )}
         </b>
         {autoQuery && (
@@ -325,7 +355,10 @@ export function WebPhotos({
           </div>
         </>
       ) : null}
-      {suggested && progress && <p role="status">{progress}</p>}
+      {suggested && phase && <SceneProgress stage={phase} detail={progress} />}
+      {suggested && !phase && progress && (
+        <small role="status">{progress}</small>
+      )}
       {suggested && canRetry && (
         <button className="link" onClick={() => compareAgain((n) => n + 1)}>
           重试比对
@@ -363,6 +396,12 @@ export function WebPhotos({
                   loading="lazy"
                   onError={() => {
                     if (suggested) {
+                      if (showingCandidates) {
+                        showCandidates((list) =>
+                          list.filter((i) => i.src !== item.src),
+                        );
+                        return;
+                      }
                       setRanked((list) =>
                         list.filter((i) => i.src !== item.src),
                       );
@@ -411,12 +450,11 @@ export function WebPhotos({
 export function PhotoSources() {
   return (
     <small className="providerNote">
-      使用{" "}
+      图源{" "}
       <a href="https://openverse.org" target="_blank" rel="noreferrer">
         Openverse
       </a>
-      （未经其背书或认证）和 Wikimedia Commons
-      搜索，仅发送关键词。点开照片查看原作与许可。
+      （未经背书或认证）和 Wikimedia Commons。点图查看许可。
     </small>
   );
 }

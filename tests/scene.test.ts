@@ -256,6 +256,84 @@ test("manual and automatic searches stay separate. Categories can return photos 
   ]);
 });
 
+test("a fast gallery can start thumbnail work before the other sources settle", async (t) => {
+  let release!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hosts = new Set<string>();
+  t.mock.method(globalThis, "fetch", async (url) => {
+    hosts.add(url.host);
+    if (url.host !== "api.openverse.org") {
+      await slow;
+      return Response.json({ query: { pages: [] } });
+    }
+    return Response.json({
+      results: [
+        {
+          title: "Keyboard desk",
+          id: "aaaaaaaa-0000-0000-0000-000000000000",
+          mature: false,
+          creator: "A",
+          license: "cc0",
+          foreign_landing_url: "https://example.org/photo",
+        },
+      ],
+    });
+  });
+  const previews: string[] = [];
+  const pending = sceneCandidates(
+    sample,
+    new AbortController().signal,
+    (batch) => previews.push(...batch.map((item) => item.name)),
+  );
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.deepEqual([...hosts].sort(), [
+      "api.openverse.org",
+      "commons.wikimedia.org",
+    ]);
+    assert.deepEqual(previews, ["Keyboard desk"]);
+  } finally {
+    release();
+  }
+  assert.equal((await pending).length, 1);
+});
+
+test("default analysis requests short cues, with deeper reasoning reserved for details or a retry", async (t) => {
+  const efforts: string[] = [];
+  const compact = sample.ideas.map(({ title, why, ...cue }) => cue);
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const body = JSON.parse(init.body);
+    const fields = body.text.format.schema.properties.ideas.items.properties;
+    assert.ok(!("title" in fields || "why" in fields));
+    efforts.push(body.reasoning.effort);
+    const text = JSON.stringify({ usable: true, ...sample, ideas: compact });
+    return Response.json({
+      output: [{ content: [{ type: "output_text", text }] }],
+    });
+  });
+  for (const options of [{}, { detailed: true }, { retry: true }]) {
+    const result = await analyzeScene({
+      key: "fixture",
+      visionModel: "fixture",
+      context,
+      photo,
+      ...options,
+    });
+    assert.ok(isSceneAnalysis(result));
+    assert.deepEqual(
+      result.ideas.map((i) => i.title),
+      ["拍法 01", "拍法 02", "拍法 03"],
+    );
+    assert.deepEqual(
+      result.ideas.map((i) => i.camera),
+      sample.ideas.map((i) => i.camera),
+    );
+  }
+  assert.deepEqual(efforts, ["low", "high", "high"]);
+});
+
 test("vision receives the actual JPEG, front-camera constraint and schema. Refusals and incomplete results stop the flow", async (t) => {
   let result: unknown = { usable: true, ...sample };
   t.mock.method(globalThis, "fetch", async (url, init) => {

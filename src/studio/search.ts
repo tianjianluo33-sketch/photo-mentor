@@ -418,20 +418,38 @@ export function sceneQueries(scene: SceneAnalysis) {
 export async function sceneCandidates(
   scene: SceneAnalysis,
   signal: AbortSignal,
+  onBatch?: (items: Result[]) => void,
 ) {
   const [first, second] = sceneQueries(scene);
   const { subject } = scene;
   const terms = [first, second, ...(scene.discovery?.categories ?? [])].join(
     " ",
   );
-  const groups = await Promise.allSettled([
-    commons(first, signal, subject, undefined, true).then((r) => [r]),
-    openverse(first, signal, subject, subject === "人像").then((r) => [r]),
+  signal.throwIfAborted();
+  // Give all sources a shared deadline, including the category lookup and
+  // its follow-up queries. Completed sources survive a slow sibling.
+  const search = new AbortController();
+  const stop = () => search.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, 4500);
+  const limit = search.signal;
+  const sources = [
+    commons(first, limit, subject, undefined, true).then((r) => [r]),
+    openverse(first, limit, subject, subject === "人像").then((r) => [r]),
     ...(first.toLowerCase() === second.toLowerCase()
       ? []
-      : [commons(second, signal, subject, undefined, true).then((r) => [r])]),
-    albums(scene, signal, terms),
-  ]);
+      : [commons(second, limit, subject, undefined, true).then((r) => [r])]),
+    albums(scene, limit, terms),
+  ];
+  const groups = await Promise.allSettled(
+    sources.map(async (source) => {
+      const lists = await source;
+      if (!signal.aborted) lists.forEach((items) => onBatch?.(items));
+      return lists;
+    }),
+  );
+  clearTimeout(timer);
+  signal.removeEventListener("abort", stop);
   signal.throwIfAborted();
   const pools = groups.flatMap((g) =>
     g.status === "fulfilled" ? g.value : [],
@@ -451,22 +469,37 @@ export async function searchPhotos(
     const terms = keywords(q).filter((w) => w !== "profile");
     q = ["portrait", ...terms].join(" ");
   }
+  signal.throwIfAborted();
+  const request = new AbortController();
+  const stop = () => request.abort();
+  signal.addEventListener("abort", stop, { once: true });
   let reached = false;
-  for (const source of [openverse, commons]) {
-    signal.throwIfAborted();
-    try {
-      if (source === openverse && (subject === "人像" || subject === "静物")) {
-        const photos = await openverse(q, signal, subject, true);
-        if (photos.length) return photos.slice(0, 6);
-      }
-      const matches = await source(q, signal, subject);
-      reached = true;
-      if (matches.length) return matches.slice(0, 6);
-    } catch {
-      signal.throwIfAborted();
+  async function openPhotos() {
+    if (subject === "人像" || subject === "静物") {
+      const stock = await openverse(q, request.signal, subject, true);
+      if (stock.length) return stock;
     }
+    return openverse(q, request.signal, subject);
   }
-  if (!reached)
+  try {
+    // A fast empty response should never hide another gallery's photos.
+    const sources = [openPhotos(), commons(q, request.signal, subject)];
+    const matches = await Promise.any(
+      sources.map(async (source) => {
+        const items = await source;
+        reached = true;
+        if (!items.length) throw Error("empty");
+        return items;
+      }),
+    );
+    signal.throwIfAborted();
+    return matches.slice(0, 6);
+  } catch {
+    signal.throwIfAborted();
+    if (reached) return [];
     throw Error("图库暂时连不上，可以重试、导入参考图或直接按方案拍。");
-  return [];
+  } finally {
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
 }

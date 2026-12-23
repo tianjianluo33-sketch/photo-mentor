@@ -32,11 +32,10 @@ const right = basis(354, 90, 0, 0, false);
 test("a right pan moves the scene left, tilt up moves it down and north wraps without jumping", () => {
   const moved = rotation(initial, right, size)!;
   assert.ok(apply(moved, c).x < c.x - 10);
-  assert.equal(cameraCue(moved, size, false)?.arrow, "left");
-  assert.equal(cameraCue(moved, size, true)?.arrow, "right");
+  assert.equal(cameraCue(moved, size)?.arrow, "left");
   const raised = rotation(initial, basis(0, 96, 0, 0, false), size)!;
   assert.ok(apply(raised, c).y > c.y);
-  assert.equal(cameraCue(raised, size, false)?.arrow, "down");
+  assert.equal(cameraCue(raised, size)?.arrow, "down");
   assert.equal(rotation(initial, basis(180, 90, 0, 0, false), size), undefined);
   assert.equal(rotation(initial, basis(0, 90, 0, 90, false), size), undefined);
   const selfie = rotation(
@@ -45,6 +44,7 @@ test("a right pan moves the scene left, tilt up moves it down and north wraps wi
     size,
   )!;
   assert.ok(apply(selfie, c).x < c.x);
+  assert.equal(cameraCue(selfie, size)?.arrow, "left");
 });
 
 function texture(x: number, y: number) {
@@ -89,7 +89,7 @@ test("scale is measured from the scene, independent of how large the actor is", 
     assert.ok(m);
     assert.ok(Math.abs(scaleOf(m) - zoom) < 0.035);
   }
-  assert.equal(cameraCue(m, size, false)?.text, "手机后退一点");
+  assert.equal(cameraCue(m, size)?.text, "手机后退一点");
 });
 test("blank or covered scenery cannot silently replace a lock and the same frame can be reacquired", () => {
   const blank = new Uint8Array(raw.length);
@@ -111,10 +111,7 @@ test("with only device motion, retain the original direction, hide behind lens, 
   assert.equal(shifted.tracking, "motion");
   assert.ok(apply(shifted.motion!, c).x < c.x);
   assert.equal(lock.view(350, basis(160, 90, 0, 0, false)).tracking, "lost");
-  assert.equal(
-    cameraCue(lock.view(400, initial).motion!, size, false),
-    undefined,
-  );
+  assert.equal(cameraCue(lock.view(400, initial).motion!, size), undefined);
 });
 const screen: Screen = {
   width: 501,
@@ -166,8 +163,8 @@ function actor(offset = 0) {
   return p;
 }
 test("camera centering cannot approve an empty, occluded, displaced or ambiguous portrait", () => {
-  const check = (people: Landmark[][], front = false) =>
-    personCue(people, goal, identity, size, front, false);
+  const check = (people: Landmark[][]) =>
+    personCue(people, goal, identity, size, false);
   assert.equal(check([actor()]).aligned, true);
   assert.equal(check([]).aligned, undefined);
   assert.equal(check([actor(), actor()]).aligned, undefined);
@@ -175,10 +172,14 @@ test("camera centering cannot approve an empty, occluded, displaced or ambiguous
   hidden[15].visibility = 0.12;
   assert.equal(check([hidden]).aligned, undefined);
   assert.equal(check([actor(0.13)]).arrow, "left");
-  assert.equal(check([actor(0.13)], true).arrow, "right");
+  assert.equal(check([actor(-0.13)]).arrow, "right");
   assert.equal(foreground([actor()], size)(goal.joints.neck!), true);
   assert.equal(goal.exclude(goal.joints.head!), true);
   const flip = fitScreen(screen, size, { ...home, zoom: 1.76, mirror: true });
+  assert.equal(
+    personCue([actor(0.22)], flip, identity, size, true).arrow,
+    "left",
+  );
   assert.ok(Math.abs(flip.joints.lw!.x + goal.joints.lw!.x - size.w) < 0.001);
 });
 test("green requires a steady half second with at least three independent pose readings and resets on movement", () => {

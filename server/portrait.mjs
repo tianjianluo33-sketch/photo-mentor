@@ -347,6 +347,7 @@ export function createPortraitServer({
           key,
           visionModel: models.vision,
           photo: data.photo,
+          detailed: data.detailed === true,
           context: { source, focus, orientation, group, tastes },
           signal: AbortSignal.any([
             aborted.signal,

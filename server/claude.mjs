@@ -82,7 +82,7 @@ export function sceneBrief(entry, task, index) {
       ...shared,
       候选: matches.map(({ number, idea, tip, score }) => ({
         编号: number,
-        拍法: analysis.ideas[idea].title,
+        拍法: analysis.ideas[idea].camera,
         提示: tip,
         相似分: score,
       })),

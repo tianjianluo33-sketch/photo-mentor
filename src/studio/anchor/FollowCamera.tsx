@@ -114,7 +114,7 @@ export function FollowCamera({
   const m = motion ?? identity;
   const c = center(size),
     p = apply(m, c),
-    tx = front ? w - p.x : p.x,
+    tx = p.x,
     ty = p.y;
   const dx = tx - c.x,
     dy = ty - c.y;
@@ -173,14 +173,11 @@ export function FollowCamera({
           3.8,
         ),
         factor = zoom / old.zoom;
-      const x = front ? 1 - prev.x : prev.x;
       return {
         ...old,
         zoom,
         x: bound(
-          old.x +
-            (front ? -1 : 1) * (next.x - prev.x) +
-            (x - 0.5 - old.x) * (1 - factor),
+          old.x + (next.x - prev.x) + (prev.x - 0.5 - old.x) * (1 - factor),
           -0.65,
           0.65,
         ),
@@ -254,7 +251,6 @@ export function FollowCamera({
               src={ref.src}
               referrerPolicy="no-referrer"
               crossOrigin="anonymous"
-              style={{ transform: front ? "scaleX(-1)" : undefined }}
             />
           )}
           {active && (
@@ -297,40 +293,34 @@ export function FollowCamera({
                   {showOutline && (
                     <g
                       transform={
-                        front ? "translate(" + w + " 0) scale(-1 1)" : undefined
+                        "matrix(" +
+                        [m.a, m.b, -m.b, m.a, m.x, m.y].join(" ") +
+                        ")"
                       }
                     >
                       <g
-                        transform={
-                          "matrix(" +
-                          [m.a, m.b, -m.b, m.a, m.x, m.y].join(" ") +
-                          ")"
-                        }
+                        transform={layout.transform}
+                        opacity={hasLock || editing ? 1 : 0.6}
                       >
-                        <g
-                          transform={layout.transform}
-                          opacity={hasLock || editing ? 1 : 0.6}
-                        >
-                          {ghost && ref && (
-                            <image
-                              href={ref.src}
-                              width={screen.width}
-                              height={screen.height}
-                              opacity=".32"
-                              preserveAspectRatio="xMidYMid meet"
-                              crossOrigin="anonymous"
-                            />
-                          )}
-                          <path
-                            className="anchorContour"
-                            d={path}
-                            fill="none"
-                            vectorEffect="non-scaling-stroke"
-                            strokeWidth="2.15"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
+                        {ghost && ref && (
+                          <image
+                            href={ref.src}
+                            width={screen.width}
+                            height={screen.height}
+                            opacity=".32"
+                            preserveAspectRatio="xMidYMid meet"
+                            crossOrigin="anonymous"
                           />
-                        </g>
+                        )}
+                        <path
+                          className="anchorContour"
+                          d={path}
+                          fill="none"
+                          vectorEffect="non-scaling-stroke"
+                          strokeWidth="2.15"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
                       </g>
                     </g>
                   )}
@@ -443,7 +433,6 @@ export function FollowCamera({
                 alt=""
                 referrerPolicy="no-referrer"
                 crossOrigin="anonymous"
-                style={{ transform: front ? "scaleX(-1)" : undefined }}
               />
             ) : (
               <Images size={22} />
@@ -505,7 +494,6 @@ export function FollowCamera({
                   alt="参考构图"
                   referrerPolicy="no-referrer"
                   crossOrigin="anonymous"
-                  style={{ transform: front ? "scaleX(-1)" : undefined }}
                 />
               )}
               <div>

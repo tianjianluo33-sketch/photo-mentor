@@ -137,20 +137,63 @@ main.sun-main {
   letter-spacing: -0.45px;
   gap: 7px;
 }
-.sun-content header button {
-  width: 44px;
-  margin-right: -6px;
+.sun-more {
+  padding: 0 14px;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--panel) 68%, transparent);
+  border: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 580;
 }
+.sun-menu {
+  width: min(92vw, 420px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 10px 44px #3817081f;
+}
+.sun-menu::backdrop {
+  background: #1b14115c;
+  backdrop-filter: blur(5px);
+}
+.sun-menu > div {
+  padding: 10px 20px 16px;
+}
+.sun-menu .row {
+  font-size: 18px;
+  padding-bottom: 6px;
+}
+.sun-menu .row button {
+  width: 44px;
+  margin-right: -10px;
+}
+.sun-menu > div > button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 12px;
+  min-height: 60px;
+  border-top: 1px solid var(--line);
+}
+.sun-menu button svg:first-child:not(:only-child) {
+  color: var(--accent);
+}
+.sun-menu button svg + svg {
+  margin-left: auto;
+  color: var(--sub);
+}
+
 .sun-content header strong svg,
 .sun-actions button:last-child svg,
 .sun-album svg:first-child,
-.sun-tools .sun-symbol,
 .sun-location svg:first-child,
 .sun-tip svg {
   color: var(--accent);
 }
 .sun-intro {
-  margin: clamp(25px, 5.8svh, 54px) 3px 0;
+  margin: clamp(32px, 10svh, 100px) 3px 0;
 }
 .sun-intro h1 {
   font-size: clamp(29px, 9vw, 40px);
@@ -168,14 +211,14 @@ main.sun-main {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: clamp(8px, 2.5vw, 14px);
-  margin-top: clamp(19px, 3.7svh, 32px);
+  margin-top: clamp(22px, 5svh, 48px);
 }
 .sun-actions button {
   font-size: clamp(16px, 4.8vw, 20px);
   letter-spacing: 0;
   font-weight: 600;
   gap: clamp(6px, 2vw, 11px);
-  min-height: clamp(54px, 8.6svh, 74px);
+  min-height: clamp(66px, 11svh, 96px);
   border-radius: 16px;
   background: var(--faint);
 }
@@ -196,57 +239,11 @@ main.sun-main {
   height: 11px;
 }
 .sun-album {
-  align-self: flex-start;
+  align-self: center;
   font-size: clamp(15px, 4.35vw, 17px);
   font-weight: 540;
   margin: clamp(6px, 1.5svh, 15px) 3px;
   gap: 8px;
-}
-.sun-tools {
-  border-top: 1px solid var(--line);
-  padding-top: clamp(15px, 2.55svh, 24px);
-}
-.sun-tools h2 {
-  font-size: clamp(18px, 5.35vw, 22px);
-  margin: 0 3px clamp(12px, 2svh, 19px);
-}
-.sun-tools > div {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(9px, 3vw, 23px);
-}
-.sun-tools button {
-  display: flex;
-  flex-direction: column;
-  font-weight: 530;
-  font-size: clamp(12px, 3.82vw, 15px);
-  line-height: 1.4;
-  white-space: nowrap;
-  gap: 7px;
-}
-.sun-tools .sun-symbol {
-  background: color-mix(in srgb, var(--soft) 92%, transparent);
-  aspect-ratio: 1;
-  width: 100%;
-  max-width: 88px;
-  border-radius: 28%;
-}
-.sun-tools svg:first-child {
-  width: 56%;
-  height: 56%;
-}
-.sun-tools .sun-symbol svg:nth-child(2) {
-  width: 33%;
-  height: 33%;
-}
-.sun-tools button:last-child svg:nth-child(2) {
-  position: absolute;
-  width: 21%;
-  height: 21%;
-  right: 15%;
-  top: 14%;
-  background: var(--soft);
-  border-radius: 50%;
 }
 .sun-weather {
   margin-top: clamp(10px, 1.8svh, 16px);
@@ -342,8 +339,10 @@ main.sun-main {
   font-size: clamp(12px, 3.55vw, 14px);
 }
 .sun-tip {
+  display: flex;
+  align-items: center;
   width: 100%;
-  margin-top: clamp(16px, 3svh, 28px);
+  margin-top: auto;
   border-top: 1px solid var(--line);
   justify-content: flex-start;
   text-align: left;
@@ -360,13 +359,7 @@ main.sun-main {
 }
 @media (max-height: 680px) {
   .sun-intro {
-    margin-top: 15px;
-  }
-  .sun-tools {
-    padding-top: 12px;
-  }
-  .sun-tools .sun-symbol {
-    max-width: 63px;
+    margin-top: clamp(18px, 6svh, 40px);
   }
   .sun-content {
     padding-top: calc(7px + env(safe-area-inset-top));
@@ -384,9 +377,7 @@ main.sun-main {
 }
 
 /* Keep the existing controls usable in both appearances. */
-main p:not(.note, [role="alert"]),
-.ideaCard dt,
-.ideaTabs small {
+main p:not(.note, [role="alert"]) {
   color: var(--sub);
 }
 main button.icon,
@@ -432,7 +423,6 @@ main .startPicture {
 }
 main .tabs button,
 main .looks button,
-main .ideaCard dd,
 main .skySide {
   color: var(--ink);
 }
@@ -444,9 +434,6 @@ main .tabs button[aria-pressed="true"] {
 }
 main .looks button[aria-pressed="true"] {
   border-color: var(--accent);
-}
-main .ideaTabs button[aria-pressed="true"] small {
-  color: inherit;
 }
 main .skySheet {
   background: linear-gradient(155deg, var(--soft), var(--panel));
